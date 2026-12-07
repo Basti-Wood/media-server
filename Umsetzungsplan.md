@@ -88,4 +88,4 @@ AniList bleibt eine spätere Option nach Prüfung der konkreten Nutzung. Die Bed
 | 3. Quellen und NEU | Folge mit Upload und Link bevorzugt den Upload. Ein neues bestätigtes Kapitel erscheint einmal. Ein Kalendereintrag bleibt „Angekündigt“. Nach dem Abschließen verschwindet das Badge auf beiden Geräten. Nach einer eindeutigen Asura-Zuordnung bleibt der Bibliothekseintrag samt gelesenen Releases erhalten. |
 | 4. Erste Auslieferung | Installierbare iPhone-Web-App, Docker- und Backup-Anleitung, Konfiguration für das bestätigte Ziel, Tests für Import, Buchposition, Authentifizierung und Release-Wechsel. |
 
-Die vier Etappen bilden zusammen die erste Veröffentlichung inklusive NEU-Badges. Danach folgen weitere freigegebene Provider, integrierter Manga-Reader und bei Bedarf Jellyfin-Anbindung, Browser-Erweiterung oder ein nativer iPhone-Client.
+Die vier Etappen bilden zusammen die erste Veröffentlichung inklusive NEU-Badges. Danach folgen weitere freigegebene Provider, der integrierte Manga-Reader und bei Bedarf eine Browser-Erweiterung oder ein nativer iPhone-Client.
