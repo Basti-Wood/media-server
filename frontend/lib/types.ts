@@ -16,6 +16,7 @@ export interface Account {
 export interface Session {
   user: Account | null;
   google_enabled: boolean;
+  doodstream_available: boolean;
   app_name: string;
 }
 
@@ -115,12 +116,14 @@ export interface AdminSettings {
   links_enabled: boolean;
   tmdb_enabled: boolean;
   mangadex_enabled: boolean;
+  doodstream_enabled: boolean;
   last_refresh: number | null;
   refresh_message: string | null;
   refresh_pending: boolean;
   video_origins: string[];
   google_configured: boolean;
   tmdb_configured: boolean;
+  doodstream_configured: boolean;
   video_upload_mb: number;
   epub_upload_mb: number;
   origin: string;

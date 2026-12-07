@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, BookOpen, Clock3, Compass, Home as HomeIcon, LibraryBig, LockKeyhole, LogOut, Play, Plus, Search as SearchIcon, Shield, Upload } from "lucide-react";
+import { ArrowRight, BookOpen, Clock3, Compass, FolderDown, Home as HomeIcon, LibraryBig, LockKeyhole, LogOut, Play, Plus, Search as SearchIcon, Shield, Upload } from "lucide-react";
 import { api, message, useRemote } from "../lib/api";
 import { kinds, releaseLabel, statuses, type Candidate, type Home, type Kind, type Library, type LibraryStatus, type Search, type Session } from "../lib/types";
 import { AdminPanel } from "./admin";
 import { Brand, Card, Empty, Fault, Loading, mediaPath, Poster, Section } from "./common";
 import { MediaDetail } from "./detail";
+import { DoodStreamImport } from "./doodstream";
 import { BookUpload, MediaForm } from "./forms";
 
 function Login({ state, onLogin, googleError }: { state: Session; onLogin: () => void; googleError: boolean }) {
@@ -62,7 +63,9 @@ function AwaitApproval({ state, refresh, logout }: { state: Session; refresh: ()
   </div></main>;
 }
 
-function Dashboard({ revision, add, book }: { revision: number; add: () => void; book: () => void }) {
+function Dashboard({ revision, add, book, doodstream }: {
+  revision: number; add: () => void; book: () => void; doodstream?: () => void;
+}) {
   const result = useRemote<Home>("/home", revision);
   if (result.error) return <Fault text={result.error} />;
   if (!result.value) return <Loading />;
@@ -70,7 +73,8 @@ function Dashboard({ revision, add, book }: { revision: number; add: () => void;
   const featured = resume[0] ?? updates[0] ?? recent.find((item) => item.next_release);
   return <>
     <header className="page-heading split"><div><h1>Deine Mediathek</h1><p>Serien, Anime und Bücher, bereit zum Weitermachen.</p></div>
-      <div className="actions"><button className="btn" onClick={book}><Upload size={17} /> EPUB hochladen</button>
+      <div className="actions">{doodstream && <button className="btn" onClick={doodstream}><FolderDown size={17} /> DoodStream importieren</button>}
+        <button className="btn" onClick={book}><Upload size={17} /> EPUB hochladen</button>
         <button className="btn primary" onClick={add}><Plus size={18} /> Titel hinzufügen</button></div>
     </header>
     {featured && <section className="feature" aria-label="Schnellzugriff">
@@ -160,7 +164,7 @@ export function BastiMedia() {
   const params = useSearchParams();
   const [sessionRevision, updateSession] = useState(0);
   const [contentRevision, updateContent] = useState(0);
-  const [modal, setModal] = useState<"media" | "book" | null>(null);
+  const [modal, setModal] = useState<"media" | "book" | "doodstream" | null>(null);
   const [candidate, setCandidate] = useState<Candidate>();
   const [fault, setFault] = useState("");
   const [search, setSearch] = useState(params.get("q") || "");
@@ -240,12 +244,14 @@ export function BastiMedia() {
       </header>
       <main className="workspace">
         {fault && <Fault text={fault} />}
-        {!route.length && <Dashboard revision={contentRevision} add={() => showMedia()} book={() => setModal("book")} />}
+        {!route.length && <Dashboard revision={contentRevision} add={() => showMedia()} book={() => setModal("book")}
+          doodstream={session.value.doodstream_available ? () => setModal("doodstream") : undefined} />}
         {route[0] === "bibliothek" && <LibraryView key={"library-" + kind} scope="library" initialKind={kind} revision={contentRevision} add={() => showMedia()} />}
         {route[0] === "katalog" && <LibraryView scope="catalog" initialKind="" revision={contentRevision} add={() => showMedia()} />}
         {route[0] === "suche" && <SearchView query={params.get("q") || ""} pick={showMedia} />}
         {route[0] === "admin" && (account.role === "admin" ? <AdminPanel account={account} onChange={reloadSession} /> : <Fault text="Für diesen Bereich brauchst du Admin-Rechte." />)}
-        {route[0] === "titel" && route[1] && <MediaDetail key={route[1]} id={route[1]} releaseId={route[2]} account={account} changed={refreshContent} />}
+        {route[0] === "titel" && route[1] && <MediaDetail key={route[1]} id={route[1]} releaseId={route[2]} account={account}
+          doodstreamAvailable={session.value.doodstream_available} changed={refreshContent} />}
         {route.length > 0 && !["bibliothek", "katalog", "suche", "admin", "titel"].includes(route[0]) &&
           <Empty title="Diese Seite existiert nicht" action={<Link href="/" className="btn">Zur Startseite</Link>} />}
         <footer className="footer"><span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span><a href="https://www.themoviedb.org/" rel="noreferrer" target="_blank">TMDB</a> · <a href="https://mangadex.org/" rel="noreferrer" target="_blank">MangaDex</a></footer>
@@ -255,6 +261,8 @@ export function BastiMedia() {
       <button aria-label="EPUB hochladen" onClick={() => setModal("book")}><BookOpen size={20} /><span>EPUB</span></button>
     </nav>
     {modal === "media" && <MediaForm candidate={candidate} isAdmin={account.role === "admin"} close={() => setModal(null)} saved={saved} />}
+    {modal === "doodstream" && session.value.doodstream_available &&
+      <DoodStreamImport close={() => setModal(null)} saved={saved} />}
     {modal === "book" && <BookUpload close={() => setModal(null)} saved={saved} />}
   </div>;
 }

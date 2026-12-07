@@ -134,7 +134,14 @@ class Login(BaseModel):
 
 @router.get("/session")
 def session(db: Db, user: Annotated[User | None, Depends(session_user)]):
-    return {"user": user_view(user) if user else None, "google_enabled": config.google_enabled, "app_name": settings(db).app_name}
+    prefs = settings(db)
+    return {
+        "user": user_view(user) if user else None,
+        "google_enabled": config.google_enabled,
+        "app_name": prefs.app_name,
+        "doodstream_available": bool(user and user.status == "active" and user.role == "admin"
+                                     and prefs.doodstream_enabled and config.doodstream_configured),
+    }
 
 
 @router.post("/auth/login")

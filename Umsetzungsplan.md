@@ -8,6 +8,10 @@ Die [Projektbeschreibung](./Projekt_beschreibung.md) dokumentiert das langfristi
 - Eigene Videodateien haben weiterhin Vorrang. Für eingebettete Wiedergabe stehen ausdrücklich freigegebene offizielle Player und autorisierte MP4- oder HLS-Adressen von konfigurierten Video-Ursprüngen bereit.
 - Die iPhone-Web-App teilt Bibliothek und Fortschritt mit dem Desktop. Der Zugang zur geplanten Domain wird auf dem Homeserver eingerichtet.
 
+## Automatischer DoodStream-Import
+
+BastiMedia synchronisiert Serienordner aus dem verknüpften DoodStream-Account. Dateien werden über die dokumentierte, authentifizierte Dateiliste gelesen. Bereits angelegte Folgen behalten ihre Identität und ihren Fortschritt. Die Wiedergabe nutzt den Player des Anbieters. Einrichtung und unterstützte Dateinamen stehen in der [README](./README.md#serien-aus-doodstream-importieren).
+
 ## Planung und Quellenrecherche vom 7. Dezember 2026
 
 Die folgenden Abschnitte halten die ursprüngliche Planung fest.

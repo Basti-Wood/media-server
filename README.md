@@ -38,6 +38,16 @@ Bei einer Google-OAuth-App im Testmodus füge die vorgesehenen Accounts als Test
 - **Metadaten und Kapitel.** `TMDB_READ_TOKEN` aktiviert die Titel- und Coversuche für Filme, Serien und Anime. MangaDex-Titel können ausgewählt und zum Kapitelabgleich verfolgt werden. Der Worker prüft die Kapitel regelmäßig. Im Admin-Dashboard lassen sich Quellen aktivieren und ein Abgleich anstoßen. Setze beim Anlegen eines Titels die gewünschte Kapitelsprache.
 - **Neue Inhalte.** Ein fertiger Upload, ein neuer Folgenlink oder ein bestätigtes Kapitel kann den NEU-Badge auslösen. Bereits vorhandene Kapitel bilden beim ersten MangaDex-Abgleich den Ausgangsbestand. Ein angekündigtes Release wird verfügbar, sobald eine Quelle dafür hinterlegt ist. Gelesene oder gesehene Releases fallen aus dem Zähler.
 
+### Serien aus DoodStream importieren
+
+Der Import verwendet die Ordner und abspielbaren, freigegebenen Dateien des verbundenen DoodStream-Accounts. Nutze dafür Inhalte, die du einbetten darfst. Ein Administrator wählt einmal einen Ordner. BastiMedia legt daraus einen Titel an oder verbindet den Ordner mit einem vorhandenen Titel. [DoodStream-API](https://doodstream.com/api-docs)
+
+1. Trage in der `.env` auf dem Server den API-Key deines DoodStream-Accounts als `DOODSTREAM_API_KEY` ein. Kopiere aus dem offiziellen Embed-Link eines eigenen Videos den HTTPS-Ursprung als `DOODSTREAM_EMBED_ORIGIN`. Für `https://player.example.com/e/dateicode` lautet der Ursprung `https://player.example.com`. [DoodStream Embed-Hilfe](https://help.doodstream.com/en/article/how-to-get-embed-code-altpnu/)
+2. Starte die aktualisierten Dienste mit `docker compose up --build -d`. In BastiMedia findest du **DoodStream importieren** auf der Startseite. Für einen vorhandenen Titel nutze **DoodStream-Ordner verbinden** im Titel.
+3. Wähle den Serienordner in deinem Account. Dateinamen wie `S02E03`, `2x03` oder `Folge 3` ordnen Videos Folgen zu. Unterordner wie `Staffel 2` setzen die Staffel für Dateien mit einer bloßen Folgennummer. Im Titeldetail siehst du den Stand des Abgleichs.
+
+Der Worker übernimmt die vorhandenen Folgen als Ausgangsbestand. Später eingetroffene Folgen erhalten einen **NEU**-Badge. Eine eigene MP4-Datei hat weiterhin Vorrang für dieselbe Folge. DoodStream-Videos öffnen den offiziellen eingebetteten Player. Für dessen Fortschritt stehen die manuellen Aktionen in BastiMedia zur Verfügung. Unter **Admin → Einstellungen** kannst du den Abgleich anstoßen und das Intervall ändern.
+
 ## Serveradresse, iPhone und Backups
 
 Setze `APP_ORIGIN=https://jf.bastiwood.com`, sobald die Subdomain für BastiMedia eingerichtet ist. Der Caddy-Dienst ist standardmäßig unter `127.0.0.1:8787` erreichbar. Richte deinen HTTPS-Reverse-Proxy beziehungsweise den am Host laufenden Tunnel auf diesen Port. Wird der Tunnel selbst als Container betrieben, verbinde ihn mit dem Compose-Netzwerk und verwende `http://gateway:8080` als internen Ursprung. Die Anwendung erwartet genau einen öffentlichen Ursprung. Der Gateway leitet API und Videodateien direkt an FastAPI weiter.
@@ -74,7 +84,7 @@ npm ci
 npm run dev
 ```
 
-Der lokale Web-Ursprung ist `http://localhost:3000`. Ohne Datenbankkonfiguration nutzt das Backend eine temporär geeignete SQLite-Datei für die Entwicklung. Der Compose-Betrieb nutzt PostgreSQL. Starte lokal optional `python -m app.worker` aus `backend/` für den Kapitelabgleich. Backend-Tests laufen mit `python -m unittest discover -s tests`, die Frontend-Prüfung mit `npm run typecheck` und `npm run build`.
+Der lokale Web-Ursprung ist `http://localhost:3000`. Ohne Datenbankkonfiguration nutzt das Backend eine temporär geeignete SQLite-Datei für die Entwicklung. Der Compose-Betrieb nutzt PostgreSQL. Starte lokal optional `python -m app.worker` aus `backend/` für den Quellenabgleich. Backend-Tests laufen mit `python -m unittest discover -s tests`, die Frontend-Prüfung mit `npm run typecheck` und `npm run build`.
 
 ## Attribution
 

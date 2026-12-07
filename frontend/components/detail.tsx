@@ -1,25 +1,38 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, ExternalLink, FileVideo, Heart, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, ExternalLink, FileVideo, FolderOpen, Heart, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { api, message, useRemote } from "../lib/api";
 import { kinds, releaseLabel, statuses, videoKind, type Account, type Details, type LibraryStatus, type Release } from "../lib/types";
 import { Dialog, Empty, Fault, Loading, mediaPath, Poster } from "./common";
 import { MediaForm, ReleaseForm, SourceForm } from "./forms";
+import { DoodStreamImport, type DoodStreamBinding } from "./doodstream";
 import { Playback } from "./playback";
 
-export function MediaDetail({ id, releaseId, account, changed }: {
-  id: string; releaseId?: string; account: Account; changed: () => void;
+export function MediaDetail({ id, releaseId, account, doodstreamAvailable, changed }: {
+  id: string; releaseId?: string; account: Account; doodstreamAvailable: boolean; changed: () => void;
 }) {
   const [revision, setRevision] = useState(0);
-  const [mode, setMode] = useState<"release" | "source" | "edit" | "notes" | null>(null);
+  const [mode, setMode] = useState<"release" | "source" | "edit" | "notes" | "doodstream" | null>(null);
   const [sourceRelease, setSourceRelease] = useState("");
   const [fault, setFault] = useState("");
   const [busy, setBusy] = useState(false);
   const [remove, setRemove] = useState<{ id: string; name: string } | null>(null);
   const result = useRemote<Details>("/media/" + id, revision);
   const media = result.value;
+  const canBind = doodstreamAvailable && media?.editable && videoKind(media.kind);
+  const binding = useRemote<DoodStreamBinding | null>(canBind ? "/admin/doodstream/bindings/" + id : null, revision);
+  const folderId = binding.value?.folder_id;
+  const lastSync = binding.value?.last_synced_at;
+  const syncError = binding.value?.sync_error;
+
+  useEffect(() => {
+    if (!folderId || releaseId) return;
+    const interval = lastSync || syncError ? 30_000 : 3_000;
+    const timer = window.setInterval(() => setRevision((value) => value + 1), interval);
+    return () => window.clearInterval(timer);
+  }, [folderId, lastSync, syncError, releaseId]);
 
   function refresh() {
     setRevision((value) => value + 1);
@@ -106,10 +119,18 @@ export function MediaDetail({ id, releaseId, account, changed }: {
             </button>
             {media.status && <button className="btn quiet" onClick={() => setMode("notes")}>Notizen</button>}
             {media.editable && <button className="btn quiet" onClick={() => setMode("edit")}><Pencil size={15} /> Bearbeiten</button>}
+            {canBind && <button className="btn quiet" onClick={() => setMode("doodstream")}>
+              <FolderOpen size={16} /> {folderId ? "DoodStream-Ordner ändern" : "DoodStream-Ordner verbinden"}
+            </button>}
           </div>
         </div>
       </section>
       {fault && <Fault text={fault} />}
+      {binding.value && <div className="notice" role="status">
+        <FolderOpen size={17} />
+        <span>DoodStream · {binding.value.folder_name}{syncError ? " · " + syncError :
+          lastSync ? " · Zuletzt geprüft " + new Date(lastSync * 1000).toLocaleString("de-DE") : " · Abgleich angefordert"}</span>
+      </div>}
       <section className="content-section">
         <div className="section-title split"><h2>{media.kind === "epub" ? "Buch" : videoKind(media.kind) ? "Folgen" : "Kapitel"}</h2>
           {media.editable && media.kind !== "epub" &&
@@ -152,6 +173,8 @@ export function MediaDetail({ id, releaseId, account, changed }: {
     }} />}
     {mode === "source" && <SourceForm kind={media.kind} release={sourceRelease} close={() => { setMode(null); refresh(); }}
       saved={() => { setMode(null); refresh(); }} />}
+    {mode === "doodstream" && canBind && <DoodStreamImport media={media} binding={binding.value}
+      close={() => setMode(null)} saved={() => { setMode(null); refresh(); }} />}
     {mode === "notes" && <Dialog title="Persönliche Notizen" busy={busy} close={() => setMode(null)}>
       <form className="dialog-form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();

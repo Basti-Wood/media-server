@@ -6,6 +6,8 @@ x-backend: &backend
     GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
     GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
     TMDB_READ_TOKEN: "${TMDB_READ_TOKEN:-}"
+    DOODSTREAM_API_KEY: "${DOODSTREAM_API_KEY:-}"
+    DOODSTREAM_EMBED_ORIGIN: "${DOODSTREAM_EMBED_ORIGIN:-}"
     VIDEO_ORIGINS: "${VIDEO_ORIGINS:-}"
     VIDEO_UPLOAD_MB: "${VIDEO_UPLOAD_MB:-4096}"
     EPUB_UPLOAD_MB: "${EPUB_UPLOAD_MB:-50}"
@@ -65,6 +67,7 @@ services:
     restart: unless-stopped
     environment:
       VIDEO_ORIGINS: "${VIDEO_ORIGINS:-}"
+      DOODSTREAM_EMBED_ORIGIN: "${DOODSTREAM_EMBED_ORIGIN:-}"
 
   gateway:
     image: caddy:2-alpine

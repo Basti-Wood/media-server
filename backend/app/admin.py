@@ -18,6 +18,7 @@ class Preferences(Payload):
     links_enabled: bool
     tmdb_enabled: bool
     mangadex_enabled: bool
+    doodstream_enabled: bool | None = None
 
 
 def describe(prefs):
@@ -28,6 +29,7 @@ def describe(prefs):
         "video_origins": config.video_origins,
         "google_configured": config.google_enabled,
         "tmdb_configured": bool(config.tmdb_token),
+        "doodstream_configured": config.doodstream_configured,
         "video_upload_mb": config.video_limit // (1024 * 1024),
         "epub_upload_mb": config.book_limit // (1024 * 1024),
         "origin": config.origin,
@@ -42,7 +44,7 @@ def get_settings(_: Admin, db: Db):
 @router.put("/settings")
 def save_settings(payload: Preferences, _: Admin, db: Db):
     prefs = settings(db)
-    for key, value in payload.model_dump().items():
+    for key, value in payload.model_dump(exclude_none=True).items():
         setattr(prefs, key, value)
     db.commit()
     return describe(prefs)

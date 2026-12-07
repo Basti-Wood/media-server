@@ -114,6 +114,13 @@ def source_enabled(source: Source, prefs: Settings) -> bool:
         return True
     if source.kind == "stream":
         return prefs.streams_enabled and f"https://{urlsplit(source.url or '').hostname}" in config.video_origins
+    if source.provider == "doodstream":
+        return bool(
+            prefs.doodstream_enabled
+            and config.doodstream_configured
+            and source.url
+            and source.url.startswith(config.doodstream_embed_origin + "/e/")
+        )
     if source.provider == "youtube":
         return prefs.youtube_enabled
     if source.provider == "vimeo":

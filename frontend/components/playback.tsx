@@ -324,6 +324,10 @@ export function Playback({ release, kind, onSaved }: { release: Release; kind: K
           Quelle öffnen <ExternalLink size={16} />
         </a>
       </div>)}
+    {source?.provider === "doodstream" &&
+      <a className="btn quiet" href={source.url} target="_blank" rel="noopener noreferrer">
+        DoodStream-Player öffnen <ExternalLink size={16} />
+      </a>}
     {!source && <p className="muted">Für dieses Release steht noch keine Quelle bereit.</p>}
     {fault && <Fault text={fault} />}
     <div className="actions player-actions">

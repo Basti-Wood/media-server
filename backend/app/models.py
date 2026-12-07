@@ -63,6 +63,7 @@ class Settings(Base):
     links_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     tmdb_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     mangadex_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    doodstream_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     last_refresh: Mapped[int | None] = mapped_column(BigInteger)
     refresh_requested_at: Mapped[int | None] = mapped_column(BigInteger)
     refresh_message: Mapped[str | None] = mapped_column(String(180))
@@ -89,6 +90,20 @@ class Media(Base):
     releases: Mapped[list["Release"]] = relationship(
         back_populates="media", cascade="all, delete-orphan", order_by="(Release.season, Release.sort_number, Release.id)"
     )
+
+
+class DoodStreamBinding(Base):
+    __tablename__ = "doodstream_bindings"
+    __table_args__ = (
+        CheckConstraint("default_season BETWEEN 0 AND 999", name="valid_doodstream_season"),
+    )
+
+    media_id: Mapped[str] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    folder_id: Mapped[str] = mapped_column(String(32), unique=True)
+    folder_name: Mapped[str] = mapped_column(String(240))
+    default_season: Mapped[int] = mapped_column(Integer)
+    last_synced_at: Mapped[int | None] = mapped_column(BigInteger)
+    sync_error: Mapped[str | None] = mapped_column(String(180))
 
 
 class Release(Base):

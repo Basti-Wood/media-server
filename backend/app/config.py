@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -10,25 +10,31 @@ def csv(name: str) -> list[str]:
     return [value.strip() for value in os.getenv(name, "").split(",") if value.strip()]
 
 
+def https_origin(value: str, variable: str) -> str:
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in ("", "/")
+        or parsed.port not in (None, 443)
+        or not parsed.hostname.isascii()
+        or any(character not in "abcdefghijklmnopqrstuvwxyz0123456789-." for character in parsed.hostname)
+    ):
+        raise ValueError(f"{variable} erwartet einen HTTPS-Ursprung.")
+    return f"https://{parsed.hostname}"
+
+
 def stream_origins() -> tuple[str, ...]:
-    origins = []
-    for value in csv("VIDEO_ORIGINS"):
-        parsed = urlsplit(value)
-        if (
-            parsed.scheme != "https"
-            or not parsed.hostname
-            or parsed.username
-            or parsed.password
-            or parsed.query
-            or parsed.fragment
-            or parsed.path not in ("", "/")
-            or parsed.port not in (None, 443)
-            or not parsed.hostname.isascii()
-            or any(character not in "abcdefghijklmnopqrstuvwxyz0123456789-." for character in parsed.hostname)
-        ):
-            raise ValueError("VIDEO_ORIGINS muss eine Liste von HTTPS-Ursprüngen sein.")
-        origins.append(f"https://{parsed.hostname}")
-    return tuple(dict.fromkeys(origins))
+    return tuple(dict.fromkeys(https_origin(value, "VIDEO_ORIGINS") for value in csv("VIDEO_ORIGINS")))
+
+
+def doodstream_origin() -> str:
+    value = os.getenv("DOODSTREAM_EMBED_ORIGIN", "").strip()
+    return https_origin(value, "DOODSTREAM_EMBED_ORIGIN") if value else ""
 
 
 def database_url() -> str | URL:
@@ -54,6 +60,8 @@ class Config:
     google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
     google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
     tmdb_token: str = os.getenv("TMDB_READ_TOKEN", "")
+    doodstream_api_key: str = field(default_factory=lambda: os.getenv("DOODSTREAM_API_KEY", "").strip(), repr=False)
+    doodstream_embed_origin: str = field(default_factory=doodstream_origin)
     video_origins: tuple[str, ...] = stream_origins()
     video_limit: int = int(os.getenv("VIDEO_UPLOAD_MB", "4096")) * 1024 * 1024
     book_limit: int = int(os.getenv("EPUB_UPLOAD_MB", "50")) * 1024 * 1024
@@ -71,12 +79,18 @@ class Config:
             or origin.password
         ):
             raise ValueError("APP_ORIGIN muss der HTTPS-Ursprung der App sein.")
+        if self.doodstream_embed_origin and urlsplit(self.doodstream_embed_origin).hostname == origin.hostname:
+            raise ValueError("DOODSTREAM_EMBED_ORIGIN muss auf den externen DoodStream-Player zeigen.")
         if self.book_limit <= 0 or self.video_limit <= 0:
             raise ValueError("Die Upload-Grenzen müssen positiv sein.")
 
     @property
     def google_enabled(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def doodstream_configured(self) -> bool:
+        return bool(self.doodstream_api_key and self.doodstream_embed_origin)
 
     @property
     def secure_cookies(self) -> bool:

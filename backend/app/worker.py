@@ -3,9 +3,10 @@ import time
 
 import httpx
 
+from . import doodstream
 from .auth import settings
 from .db import SessionLocal
-from .models import now
+from .models import DoodStreamBinding, now
 from .providers import refresh_manga, tracked_manga
 
 
@@ -18,9 +19,22 @@ def refresh_if_due():
             return
         prefs.refresh_requested_at = None
         prefs.last_refresh = started
-        prefs.refresh_message = "Kapitel werden geprüft."
+        prefs.refresh_message = "Medienquellen werden geprüft."
+        doodstream_ids = doodstream.active_for(db)
         ids = tracked_manga(db) if prefs.mangadex_enabled else []
-    imported, failures = 0, 0
+    episodes, imported, failures = 0, 0, 0
+    for media_id in doodstream_ids:
+        with SessionLocal() as db:
+            try:
+                episodes += doodstream.refresh(db, media_id)
+            except doodstream.DoodStreamError as error:
+                failures += 1
+                db.rollback()
+                binding = db.get(DoodStreamBinding, media_id)
+                if binding is not None:
+                    binding.sync_error = str(error)[:180]
+                    db.commit()
+                logging.warning("DoodStream-Aktualisierung für einen Ordner fehlgeschlagen.")
     for media_id in ids:
         with SessionLocal() as db:
             try:
@@ -30,7 +44,9 @@ def refresh_if_due():
                 logging.warning("MangaDex-Aktualisierung für ein Werk fehlgeschlagen.")
         time.sleep(0.25)
     with SessionLocal.begin() as db:
-        result = f"{len(ids)} Titel geprüft · {imported} neue Kapitel"
+        result = f"{len(ids)} MangaDex-Titel · {imported} neue Kapitel"
+        if doodstream_ids:
+            result += f" · {len(doodstream_ids)} DoodStream-Ordner · {episodes} neue Folgen"
         if failures:
             result += f" · {failures} Abrufe fehlgeschlagen"
         settings(db).refresh_message = result

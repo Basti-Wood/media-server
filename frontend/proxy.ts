@@ -1,15 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-function mediaOrigins() {
-  return (process.env.VIDEO_ORIGINS ?? "").split(",").map((value) => value.trim())
-    .filter((value) => /^https:\/\/[a-z\d][a-z\d.-]+(?::443)?\/?$/.test(value))
+function httpsOrigins(configured = "") {
+  return configured.split(",").map((value) => value.trim())
+    .filter((value) => /^https:\/\/[a-z\d][a-z\d.-]+(?::443)?\/?$/i.test(value))
     .map((value) => new URL(value).origin).join(" ");
 }
 
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const dev = process.env.NODE_ENV === "development";
-  const video = mediaOrigins();
+  const video = httpsOrigins(process.env.VIDEO_ORIGINS);
+  const doodstream = httpsOrigins(process.env.DOODSTREAM_EMBED_ORIGIN);
   const policy = [
     "default-src 'self'",
     "script-src 'self' 'nonce-" + nonce + "' 'strict-dynamic'" + (dev ? " 'unsafe-eval'" : ""),
@@ -18,7 +19,7 @@ export function proxy(request: NextRequest) {
     "font-src 'self' data:",
     "connect-src 'self' blob: data: " + video + (dev ? " ws:" : ""),
     "media-src 'self' blob: " + video,
-    "frame-src 'self' blob: https://www.youtube-nocookie.com https://player.vimeo.com",
+    "frame-src 'self' blob: https://www.youtube-nocookie.com https://player.vimeo.com" + (doodstream ? " " + doodstream : ""),
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

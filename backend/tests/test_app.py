@@ -24,9 +24,11 @@ os.environ.update(
     APP_ORIGIN="http://testserver",
     MEDIA_STORAGE=test_home.name + "/media",
     VIDEO_ORIGINS="https://video.example.com",
+    DOODSTREAM_API_KEY="fixture-only-api-key",
+    DOODSTREAM_EMBED_ORIGIN="https://player.example.com",
 )
 
-from app import auth, providers
+from app import auth, doodstream, providers, worker
 from app.db import Base, SessionLocal
 from app.main import app
 from app.models import Settings, User, now
@@ -81,6 +83,9 @@ class AppTests(unittest.TestCase):
             prefs.links_enabled = True
             prefs.streams_enabled = True
             prefs.mangadex_enabled = True
+            prefs.doodstream_enabled = True
+            prefs.last_refresh = None
+            prefs.refresh_requested_at = None
             admin = User(username="admin", name="Admin", password_hash=self.hash, role="admin", status="active")
             db.add(admin)
             db.flush()
@@ -225,6 +230,91 @@ class AppTests(unittest.TestCase):
         result = self.client.get(BASE_URL + "/home").json()
         self.assertEqual(result["new"][0]["new_count"], 1)
         self.assertEqual(result["new"][0]["release_count"], 2)
+
+
+    def test_doodstream_folder_bootstrap_and_new_episode_sync(self):
+        def video(code, title, folder, public=1):
+            return {"file_code": code, "title": title, "fld_id": folder, "canplay": 1, "public": public}
+
+        data = {
+            ("10", 1): [video("episode0001", "Beispiel.S01E01.1080p.mp4", "10")],
+            ("10", 2): [video("private0001", "Beispiel S01E02.mp4", "10", public=0)],
+            ("20", 1): [video("episode0204", "Folge 4.mp4", "20")],
+        }
+
+        def answer(route, fld_id, page=1, **_):
+            if route == "folder/list":
+                tree = {
+                    "0": [{"fld_id": "10", "name": "Beispielserie"}],
+                    "10": [{"fld_id": "20", "name": "Staffel 2"}],
+                }
+                return {"folders": tree.get(fld_id, [])}
+            return {"total_pages": 2 if fld_id == "10" else 1, "files": data[(fld_id, page)]}
+
+        path = BASE_URL + "/admin/doodstream"
+        payload = {"folder_id": "10", "folder_name": "Beispielserie"}
+        with patch.object(doodstream, "api_result", side_effect=answer):
+            self.assertEqual(self.client.get(path + "/folders").json(), [{"id": "10", "name": "Beispielserie"}])
+            imported = self.client.post(path + "/import", json=payload)
+            self.assertEqual(imported.status_code, 202, imported.text)
+            media_id = imported.json()["id"]
+            self.assertEqual(self.client.post(path + "/import", json=payload).json()["id"], media_id)
+
+            worker.refresh_if_due()
+            details_path = BASE_URL + "/media/" + media_id
+            first = self.client.get(details_path).json()
+            self.assertEqual(first["title"], "Beispielserie")
+            self.assertEqual([(r["season"], r["number"]) for r in first["releases"]], [(1, "01"), (2, "4")])
+            self.assertEqual(first["new_count"], 0)
+            release = first["releases"][0]
+            embeds = release["sources"]
+            self.assertEqual(embeds[0]["url"], "https://player.example.com/e/episode0001")
+            self.assertEqual(embeds[0]["kind"], "embed")
+
+            release_path = BASE_URL + "/releases/" + release["id"]
+            video_bytes = b"\x00\x00\x00\x20ftypmp42" + b"\x00" * 36
+            upload = self.client.put(release_path + "/file?filename=folge.mp4", content=video_bytes)
+            self.assertEqual(upload.status_code, 201, upload.text)
+            watched = self.client.put(release_path + "/progress", json={"revision": 0, "finished": True})
+            self.assertEqual(watched.status_code, 200, watched.text)
+
+            data[("10", 2)].append(video("episode0103", "Beispiel S01E03.mp4", "10"))
+            for _ in range(2):
+                self.client.post(BASE_URL + "/admin/refresh")
+                worker.refresh_if_due()
+            latest = self.client.get(details_path).json()
+            self.assertEqual(latest["new_count"], 1)
+            self.assertEqual(latest["release_count"], 3)
+            self.assertEqual(latest["releases"][0]["id"], release["id"])
+            self.assertTrue(latest["releases"][0]["progress"]["finished"])
+            self.assertEqual([source["kind"] for source in latest["releases"][0]["sources"]], ["upload", "embed"])
+            self.assertEqual(latest["releases"][0]["sources"][1]["id"], embeds[0]["id"])
+
+        with patch.object(doodstream, "api_result", side_effect=doodstream.DoodStreamError("Testweise nicht erreichbar.")):
+            self.client.post(BASE_URL + "/admin/refresh")
+            worker.refresh_if_due()
+        self.assertEqual(self.client.get(details_path).json()["release_count"], 3)
+        binding = self.client.get(path + "/bindings/" + media_id).json()
+        self.assertEqual(binding["sync_error"], "Testweise nicht erreichbar.")
+        self.assertNotIn("api_key", binding)
+        member = self.member_client()
+        self.assertEqual(member.get(path + "/folders").status_code, 403)
+        self.assertEqual(member.post(path + "/import", json=payload).status_code, 403)
+
+    def test_doodstream_can_bind_an_existing_title_and_merge_episode_numbers(self):
+        media_id = self.media()
+        release_id = self.release(media_id, number="4", season=3)
+        response = self.client.post(BASE_URL + "/admin/doodstream/import", json={
+            "media_id": media_id, "folder_id": "56", "folder_name": "Ordner für Staffel 3", "default_season": 3,
+        })
+        self.assertEqual(response.status_code, 202, response.text)
+        video = doodstream.Video("existingatt4", "Episode 04", 3, "04")
+        with SessionLocal() as db, patch.object(doodstream, "folder_videos", return_value=[video]):
+            doodstream.refresh(db, media_id)
+        releases = self.client.get(BASE_URL + "/media/" + media_id).json()["releases"]
+        self.assertEqual(len(releases), 1)
+        self.assertEqual(releases[0]["id"], release_id)
+        self.assertEqual(releases[0]["sources"][0]["url"], "https://player.example.com/e/existingatt4")
 
 
 if __name__ == "__main__":

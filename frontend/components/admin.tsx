@@ -14,6 +14,7 @@ const configKeys = [
   ["links_enabled", "Externe Folgen- und Kapitellinks"],
   ["tmdb_enabled", "TMDB für Titel und Cover"],
   ["mangadex_enabled", "MangaDex für Suche und Kapitelupdates"],
+  ["doodstream_enabled", "DoodStream für automatische Serienimporte"],
 ] as const;
 
 export function AdminPanel({ account, onChange }: { account: Account; onChange: () => void }) {
@@ -70,7 +71,7 @@ export function AdminPanel({ account, onChange }: { account: Account; onChange: 
     setNotice("");
     try {
       await api("/admin/refresh", "POST");
-      setNotice("Kapitelprüfung gestartet. Lade den Status nach dem nächsten Worker-Durchlauf neu.");
+      setNotice("Quellenprüfung angefordert. Lade den Status nach dem nächsten Durchlauf neu.");
       setRevision((value) => value + 1);
     } catch (error) {
       setFault(message(error));
@@ -126,7 +127,8 @@ export function AdminPanel({ account, onChange }: { account: Account; onChange: 
           <dt>TMDB</dt><dd>{settings.value.tmdb_configured ? "Eingerichtet" : "API-Token ausstehend"}</dd>
           <dt>Video-Ursprünge</dt><dd>{settings.value.video_origins.join(", ") || "Serverkonfiguration ausstehend"}</dd>
           <dt>Upload-Grenzen</dt><dd>Video {settings.value.video_upload_mb} MB · EPUB {settings.value.epub_upload_mb} MB</dd>
-          <dt>Kapitelprüfung</dt><dd>{settings.value.refresh_pending ? "Wartet auf den Worker" : settings.value.refresh_message ?? "Ausstehend"}</dd>
+          <dt>DoodStream</dt><dd>{settings.value.doodstream_configured ? "Eingerichtet" : "API-Key und Player-Ursprung ausstehend"}</dd>
+          <dt>Quellenprüfung</dt><dd>{settings.value.refresh_pending ? "Wartet auf den Worker" : settings.value.refresh_message ?? "Ausstehend"}</dd>
         </dl>
         <div className="actions"><button type="button" className="btn" disabled={busy !== null} onClick={refresh}><RefreshCw size={17} /> Quellen prüfen</button>
           <button type="button" className="btn quiet" onClick={() => setRevision((value) => value + 1)}>Status neu laden</button></div>

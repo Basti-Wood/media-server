@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from . import admin, auth, catalog, providers
+from . import admin, auth, catalog, doodstream, providers
 from .auth import Db
 from .config import config
 
@@ -35,5 +35,6 @@ def health(db: Db):
 
 app.include_router(auth.router)
 app.include_router(admin.router)
+app.include_router(doodstream.router)
 app.include_router(catalog.router)
 app.include_router(providers.router)
