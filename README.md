@@ -1,0 +1,83 @@
+# BastiMedia
+
+Private Medienbibliothek für eigene Video-Uploads, EPUBs und externe Quellen. BastiMedia merkt sich Folgen, Kapitel und Lesepositionen pro Account und zeigt verfügbare neue Inhalte auf dem Dashboard.
+
+Die [Projektbeschreibung](./Projekt_beschreibung.md) beschreibt das langfristige Ziel. Der [Umsetzungsplan](./Umsetzungsplan.md) enthält Quellenrecherche und geplante Erweiterungen.
+
+## Mit Docker starten
+
+Voraussetzung ist Docker mit Compose. Lege eine lokale `.env` an und trage in `POSTGRES_PASSWORD` ein zufällig erzeugtes Passwort ein.
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+docker compose exec api python -m app.bootstrap --username admin
+```
+
+Der letzte Befehl fragt das Admin-Passwort verdeckt ab. Lokal erreichst du das Dashboard unter `http://localhost:8787`. Melde dich mit diesem Account an und öffne **Admin → Accounts** oder **Admin → Einstellungen**.
+
+Die Migration läuft vor API und Worker. Um den Status zu prüfen, verwende `docker compose ps` oder `docker compose logs api worker`. Mit `docker compose down` stoppst du die Anwendung. PostgreSQL und Uploads liegen in Docker-Volumes.
+
+## Accounts und Google-Anmeldung
+
+1. Erstelle in Google Cloud eine OAuth-Client-ID vom Typ **Webanwendung**. Hinterlege die App-Adresse als Ursprung und `https://jf.bastiwood.com/api/v1/auth/google/callback` als Weiterleitungs-URI, wenn das deine gewählte Domain ist.
+2. Setze `APP_ORIGIN` auf genau diesen Ursprung sowie `GOOGLE_CLIENT_ID` und `GOOGLE_CLIENT_SECRET` in der Serverkonfiguration. Starte die Compose-Dienste mit `docker compose up -d` neu.
+3. Neue Google-Accounts erhalten den Status **Wartet auf Freigabe**. Ein Admin kann sie als Mitglied oder als Admin freigeben. Aktiven Mitgliedern kann er später Adminrechte geben. Sperren beendet ihre Sitzungen. Mindestens ein aktiver Admin muss bestehen bleiben.
+
+Die Anmeldung bindet den Google-Account an seinen stabilen OpenID-Connect-Identifier. Bibliothek, Fortschritt, Notizen und Lesezeichen gehören jeweils dem freigegebenen Account. Eigene Titel sind privat. Admins können ausgewählte Titel für alle freigegebenen Accounts sichtbar machen.
+
+Bei einer Google-OAuth-App im Testmodus füge die vorgesehenen Accounts als Testnutzer in der Google-Konsole hinzu. Die Freigabe im Dashboard verwaltet zusätzlich den Zugang zu BastiMedia. [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
+
+## Quellen und Dateien
+
+- **Eigener Upload.** Erstelle einen Titel und eine Folge, und lade dafür eine MP4-Datei hoch. H.264 mit AAC ist der empfohlene Einstieg für browserübergreifende Wiedergabe. Eigene Uploads stehen pro Folge vor externen Quellen.
+- **EPUB.** Die Aktion „EPUB hochladen“ übernimmt Titel, Autor und Cover aus der Datei. Der Reader synchronisiert die genaue Lesestelle. Er bietet Inhaltsverzeichnis, Schriftgrößen, Lesethemen, Seiten- und Scrollmodus sowie Lesezeichen.
+- **Offizieller Player.** Füge bei einer Folge einen freigegebenen YouTube- oder Vimeo-Link als Player hinzu. Der Videohoster entscheidet über die Wiedergabe auf deiner Domain. [YouTube-Player](https://developers.google.com/youtube/player_parameters) · [Vimeo-Einbettung](https://help.vimeo.com/hc/en-us/articles/35536537460241-About-embedding-videos)
+- **Autorisierter Stream.** `VIDEO_ORIGINS` akzeptiert kommagetrennte HTTPS-Ursprünge deiner freigegebenen Videohosts. Danach kann ein direkter MP4- oder HLS-Link von diesen Hosts als Quelle gespeichert werden. Für HLS müssen Manifest, Segmente und eventuelle Schlüssel im Browser erreichbar sein. Bei browserseitigem HLS mit hls.js muss der Host CORS für deine App erlauben.
+- **Externer Link.** Speichere eine Folgen- oder Kapiteladresse. Links und offizielle Player unterstützen die manuelle Fortschrittsverwaltung. Sobald ein Asura-Kapitellink in der bevorzugten Sprache vorhanden ist, wird er gegenüber den anderen externen Comicquellen bevorzugt. MangaK.io steht am Ende der Quellenreihenfolge.
+- **Metadaten und Kapitel.** `TMDB_READ_TOKEN` aktiviert die Titel- und Coversuche für Filme, Serien und Anime. MangaDex-Titel können ausgewählt und zum Kapitelabgleich verfolgt werden. Der Worker prüft die Kapitel regelmäßig. Im Admin-Dashboard lassen sich Quellen aktivieren und ein Abgleich anstoßen. Setze beim Anlegen eines Titels die gewünschte Kapitelsprache.
+- **Neue Inhalte.** Ein fertiger Upload, ein neuer Folgenlink oder ein bestätigtes Kapitel kann den NEU-Badge auslösen. Bereits vorhandene Kapitel bilden beim ersten MangaDex-Abgleich den Ausgangsbestand. Ein angekündigtes Release wird verfügbar, sobald eine Quelle dafür hinterlegt ist. Gelesene oder gesehene Releases fallen aus dem Zähler.
+
+## Serveradresse, iPhone und Backups
+
+Setze `APP_ORIGIN=https://jf.bastiwood.com`, sobald die Subdomain für BastiMedia eingerichtet ist. Der Caddy-Dienst ist standardmäßig unter `127.0.0.1:8787` erreichbar. Richte deinen HTTPS-Reverse-Proxy beziehungsweise den am Host laufenden Tunnel auf diesen Port. Wird der Tunnel selbst als Container betrieben, verbinde ihn mit dem Compose-Netzwerk und verwende `http://gateway:8080` als internen Ursprung. Die Anwendung erwartet genau einen öffentlichen Ursprung. Der Gateway leitet API und Videodateien direkt an FastAPI weiter.
+
+Die Upload-Grenzen des Proxys gelten zusätzlich zur App-Konfiguration. Plane große Videodateien und privaten Videozugriff über einen dafür geeigneten LAN- oder VPN-Zugang, abhängig vom genutzten Proxy und seinen Bedingungen. Auf dem iPhone öffnest du die HTTPS-Adresse in Safari und wählst **Zum Home-Bildschirm → Als Web-App öffnen**. [Cloudflare Upload-Grenzen](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) · [Apple-Anleitung](https://support.apple.com/en-ie/guide/iphone/iphea86e5236/27/ios/27)
+
+Sichere die PostgreSQL-Daten und das Medien-Volume gemeinsam. Lege bei größeren Änderungen ein Backup an und bewahre die OAuth-Konfiguration getrennt davon auf. Für ein konsistentes Backup pausierst du Uploads und Worker während der Sicherung. Folgende Befehle schreiben ein Datenbank-Dump und ein Archiv des Medien-Volumes in das aktuelle Verzeichnis.
+
+```bash
+docker compose stop gateway worker
+docker compose exec -T db pg_dump -U bastimedia -Fc bastimedia > bastimedia-db.dump
+docker compose exec -T api tar -C /var/lib/bastimedia -czf - . > bastimedia-medien.tar.gz
+docker compose start worker gateway
+```
+
+Stelle beide Archive auf einer frischen, getrennten Compose-Installation wieder her und prüfe Login, Buchposition und Wiedergabe. Nutze für das Dump `pg_restore` mit der Ziel-Datenbank und für die Uploads `tar -xzf` im Medien-Volume. Schütze die Archive wie die laufende Mediathek.
+
+## Entwicklung
+
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/alembic upgrade head
+.venv/bin/python -m app.bootstrap
+.venv/bin/uvicorn app.main:app --no-access-log
+```
+
+In einem zweiten Terminal im Repository:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Der lokale Web-Ursprung ist `http://localhost:3000`. Ohne Datenbankkonfiguration nutzt das Backend eine temporär geeignete SQLite-Datei für die Entwicklung. Der Compose-Betrieb nutzt PostgreSQL. Starte lokal optional `python -m app.worker` aus `backend/` für den Kapitelabgleich. Backend-Tests laufen mit `python -m unittest discover -s tests`, die Frontend-Prüfung mit `npm run typecheck` und `npm run build`.
+
+## Attribution
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. [TMDB](https://www.themoviedb.org/)
+
+Manga- und Kapitelinformationen für eingebundene Titel stammen von [MangaDex](https://mangadex.org/).

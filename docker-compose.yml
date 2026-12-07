@@ -1,0 +1,84 @@
+x-backend: &backend
+  build: ./backend
+  image: bastimedia-backend:local
+  environment:
+    APP_ORIGIN: "${APP_ORIGIN:-http://localhost:8787}"
+    GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+    GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+    TMDB_READ_TOKEN: "${TMDB_READ_TOKEN:-}"
+    VIDEO_ORIGINS: "${VIDEO_ORIGINS:-}"
+    VIDEO_UPLOAD_MB: "${VIDEO_UPLOAD_MB:-4096}"
+    EPUB_UPLOAD_MB: "${EPUB_UPLOAD_MB:-50}"
+    DB_HOST: db
+    DB_NAME: bastimedia
+    DB_USER: bastimedia
+    DB_PASSWORD: "${POSTGRES_PASSWORD:?Setze POSTGRES_PASSWORD in der .env}"
+    MEDIA_STORAGE: /var/lib/bastimedia
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bastimedia
+      POSTGRES_USER: bastimedia
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Setze POSTGRES_PASSWORD in der .env}"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bastimedia", "-d", "bastimedia"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    volumes:
+      - media:/var/lib/bastimedia
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
+  worker:
+    <<: *backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      VIDEO_ORIGINS: "${VIDEO_ORIGINS:-}"
+
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${BASTIMEDIA_PORT:-8787}:8080"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+
+volumes:
+  postgres:
+  media:

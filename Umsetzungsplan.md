@@ -1,6 +1,16 @@
 # BastiMedia – Architektur- und Umsetzungsplan
 
-Stand 7. Dezember 2026. Architekturvorschlag zur Freigabe. Die [Projektbeschreibung](./Projekt_beschreibung.md) dokumentiert das langfristige Ziel.
+Die [Projektbeschreibung](./Projekt_beschreibung.md) dokumentiert das langfristige Ziel. Die [README](./README.md) beschreibt den implementierten Stand und die Einrichtung.
+
+## Aktualisierte Anforderungen
+
+- Ein lokaler Start-Admin richtet BastiMedia ein. Neue Google-Accounts warten auf Freigabe. Ein Admin kann Accounts als Mitglied oder Admin freigeben, bestehende Mitglieder ernennen und Zugänge sperren.
+- Eigene Videodateien haben weiterhin Vorrang. Für eingebettete Wiedergabe stehen ausdrücklich freigegebene offizielle Player und autorisierte MP4- oder HLS-Adressen von konfigurierten Video-Ursprüngen bereit.
+- Die iPhone-Web-App teilt Bibliothek und Fortschritt mit dem Desktop. Der Zugang zur geplanten Domain wird auf dem Homeserver eingerichtet.
+
+## Planung und Quellenrecherche vom 7. Dezember 2026
+
+Die folgenden Abschnitte halten die ursprüngliche Planung fest.
 
 ## Erste nutzbare Version
 
