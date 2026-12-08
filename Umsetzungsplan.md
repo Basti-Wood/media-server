@@ -12,6 +12,10 @@ Die [Projektbeschreibung](./Projekt_beschreibung.md) dokumentiert das langfristi
 
 BastiMedia synchronisiert Serienordner aus dem verknüpften DoodStream-Account. Dateien werden über die dokumentierte, authentifizierte Dateiliste gelesen. Bereits angelegte Folgen behalten ihre Identität und ihren Fortschritt. Die Wiedergabe nutzt den Player des Anbieters. Einrichtung und unterstützte Dateinamen stehen in der [README](./README.md#serien-aus-doodstream-importieren).
 
+## Automatische Quellen und Cover
+
+MangaDex-Titellinks verbinden den Kapitelabgleich direkt mit einem Titel. TVmaze-Serienlinks ergänzen Folgen und Sendetermine. URL-Vorlagen für freigegebene Hosts prüfen nummerierte Seiten täglich zur Uhrzeit des jeweiligen Titels in Luxemburg. Eigene Cover werden in der Bibliothek angezeigt. [Einrichtung](./README.md#einen-titel-per-link-verfolgen)
+
 ## Planung und Quellenrecherche vom 7. Dezember 2026
 
 Die folgenden Abschnitte halten die ursprüngliche Planung fest.

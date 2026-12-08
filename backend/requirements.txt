@@ -7,4 +7,5 @@ Pillow==13.0.0
 psycopg[binary]==3.3.4
 PyJWT[crypto]==2.13.0
 SQLAlchemy==2.0.59
+tzdata==2026.6
 uvicorn==0.52.1

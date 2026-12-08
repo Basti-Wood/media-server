@@ -38,6 +38,33 @@ Bei einer Google-OAuth-App im Testmodus füge die vorgesehenen Accounts als Test
 - **Metadaten und Kapitel.** `TMDB_READ_TOKEN` aktiviert die Titel- und Coversuche für Filme, Serien und Anime. MangaDex-Titel können ausgewählt und zum Kapitelabgleich verfolgt werden. Der Worker prüft die Kapitel regelmäßig. Im Admin-Dashboard lassen sich Quellen aktivieren und ein Abgleich anstoßen. Setze beim Anlegen eines Titels die gewünschte Kapitelsprache.
 - **Neue Inhalte.** Ein fertiger Upload, ein neuer Folgenlink oder ein bestätigtes Kapitel kann den NEU-Badge auslösen. Bereits vorhandene Kapitel bilden beim ersten MangaDex-Abgleich den Ausgangsbestand. Ein angekündigtes Release wird verfügbar, sobald eine Quelle dafür hinterlegt ist. Gelesene oder gesehene Releases fallen aus dem Zähler.
 
+### Einen Titel per Link verfolgen
+
+Öffne **Per Titellink hinzufügen** und füge eine MangaDex-Titelseite oder eine TVmaze-Serienseite mit Titel-ID ein. Für einen vorhandenen Titel gibt es im Titeldetail **Titelseite verbinden**. MangaDex ergänzt die Leselinks zu Kapiteln in der ausgewählten Sprache. TVmaze ergänzt die Folgenliste und ihre Sendetermine. Eine Folge wird als verfügbar angezeigt, sobald eine Wiedergabequelle dafür vorliegt. [MangaDex API](https://gitlab.com/mangadex-pub/mangadex-api-docs) · [TVmaze API](https://www.tvmaze.com/api)
+
+### Folgen oder Kapitel mit einer URL-Vorlage finden
+
+Trage freigegebene HTTPS-Ursprünge für nummerierte Folgen oder Kapitel in `RELEASE_URL_ORIGINS` ein. Die folgenden Adressen sind Beispiele. Danach aktualisierst du die Dienste mit `docker compose up --build -d`.
+
+```env
+RELEASE_URL_ORIGINS=https://video.example.com,https://comics.example.com
+```
+
+Wähle im Titel als Admin **URL-Vorlage** und setze die erste Nummer und die tägliche Uhrzeit in `Europe/Luxembourg`. Die erste Beispieladresse zeigt eine Serie mit Staffeln, die zweite ein Kapitel.
+
+```text
+https://video.example.com/serie/staffel-{season}/folge-{folge}
+https://comics.example.com/titel/chapter-{chapter}
+```
+
+Für führende Nullen kannst du zum Beispiel `{folge:02d}` für `01` verwenden. Der erste Lauf übernimmt vorhandene Links. Die nächsten Läufe setzen beim ersten fehlenden Eintrag an. Bei einer Vorlage mit Staffel prüft der Worker auch Folge 1 der nächsten Staffel. Neue gefundene Folgen und Kapitel erhalten **NEU**. Große Bestände werden abschnittsweise verarbeitet. Nummernlücken markieren das Ende der aktuellen Reihe.
+
+Der Abgleich ist für freigegebene Quellen vorgesehen, die fehlende Seiten mit HTTP 404 oder 410 melden. Webseiten, die bei fehlenden Seiten immer HTTP 200 zurückgeben, brauchen einen Anbieteradapter. Bei einem Fehler, einer Weiterleitung oder einem Zugriffslimit setzt der Worker am gleichen Eintrag fort. Die Prüfung speichert die gefundenen Links beim Titel. Die Verknüpfung eines DoodStream-Ordners findest du in der nächsten Sektion.
+
+### Eigenes Cover
+
+Im Titeldetail öffnest du **Eigenes Cover** und lädst JPG, PNG oder WebP bis 10 MB hoch. BastiMedia bereitet das Bild als Cover auf und zeigt es in deiner Bibliothek an.
+
 ### Serien aus DoodStream importieren
 
 Der Import verwendet die Ordner und abspielbaren, freigegebenen Dateien des verbundenen DoodStream-Accounts. Nutze dafür Inhalte, die du einbetten darfst. Ein Administrator wählt einmal einen Ordner. BastiMedia legt daraus einen Titel an oder verbindet den Ordner mit einem vorhandenen Titel. [DoodStream-API](https://doodstream.com/api-docs)
@@ -91,3 +118,5 @@ Der lokale Web-Ursprung ist `http://localhost:3000`. Ohne Datenbankkonfiguration
 This product uses the TMDB API but is not endorsed or certified by TMDB. [TMDB](https://www.themoviedb.org/)
 
 Manga- und Kapitelinformationen für eingebundene Titel stammen von [MangaDex](https://mangadex.org/).
+
+Folgen und Sendetermine von [TVmaze](https://www.tvmaze.com/api) stehen unter [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).

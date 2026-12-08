@@ -76,7 +76,27 @@ export interface Media {
   resume: Release | null;
 }
 
-export type Details = Media & { releases: Release[] };
+export interface TitleFeed {
+  name: "MangaDex" | "TVmaze";
+  url: string;
+  checked_at: number | null;
+  error: string | null;
+}
+
+export interface ReleaseTemplate {
+  pattern: string;
+  daily_time: string;
+  timezone: string;
+  start_season: number;
+  start_number: number;
+  active: boolean;
+  initial_complete: boolean;
+  next_check_at: number;
+  last_checked_at: number | null;
+  error: string | null;
+}
+
+export type Details = Media & { releases: Release[]; title_feeds: TitleFeed[] };
 
 export interface Home {
   resume: Media[];
@@ -117,10 +137,12 @@ export interface AdminSettings {
   tmdb_enabled: boolean;
   mangadex_enabled: boolean;
   doodstream_enabled: boolean;
+  tvmaze_enabled: boolean;
   last_refresh: number | null;
   refresh_message: string | null;
   refresh_pending: boolean;
   video_origins: string[];
+  release_url_origins: string[];
   google_configured: boolean;
   tmdb_configured: boolean;
   doodstream_configured: boolean;
@@ -157,6 +179,6 @@ export function videoKind(kind: Kind) {
 export function releaseLabel(kind: Kind, release: Pick<Release, "season" | "number" | "title">) {
   if (kind === "epub") return "EPUB";
   if (kind === "film") return release.title || "Film";
-  if (videoKind(kind)) return "S" + release.season + " · Folge " + release.number;
+  if (videoKind(kind)) return "S" + release.season + (release.number === "Special" ? " · Special" : " · Folge " + release.number);
   return "Kapitel " + release.number;
 }

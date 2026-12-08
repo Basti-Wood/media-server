@@ -28,8 +28,8 @@ def https_origin(value: str, variable: str) -> str:
     return f"https://{parsed.hostname}"
 
 
-def stream_origins() -> tuple[str, ...]:
-    return tuple(dict.fromkeys(https_origin(value, "VIDEO_ORIGINS") for value in csv("VIDEO_ORIGINS")))
+def origins(variable: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(https_origin(value, variable) for value in csv(variable)))
 
 
 def doodstream_origin() -> str:
@@ -62,7 +62,8 @@ class Config:
     tmdb_token: str = os.getenv("TMDB_READ_TOKEN", "")
     doodstream_api_key: str = field(default_factory=lambda: os.getenv("DOODSTREAM_API_KEY", "").strip(), repr=False)
     doodstream_embed_origin: str = field(default_factory=doodstream_origin)
-    video_origins: tuple[str, ...] = stream_origins()
+    video_origins: tuple[str, ...] = origins("VIDEO_ORIGINS")
+    release_url_origins: tuple[str, ...] = origins("RELEASE_URL_ORIGINS")
     video_limit: int = int(os.getenv("VIDEO_UPLOAD_MB", "4096")) * 1024 * 1024
     book_limit: int = int(os.getenv("EPUB_UPLOAD_MB", "50")) * 1024 * 1024
 

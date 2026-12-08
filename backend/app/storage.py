@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from fastapi import HTTPException, Request
 from lxml import etree
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .config import config
 
@@ -250,3 +250,15 @@ def file_name(filename: str) -> str:
     leaf = filename.replace("\\", "/").rsplit("/", 1)[-1]
     name = re.sub(r"[\x00-\x1f\x7f]", "", leaf).strip()
     return name[:180] or "Datei"
+
+
+def safe_cover(source: Path, destination: Path) -> None:
+    try:
+        with Image.open(source, formats=("JPEG", "PNG", "WEBP")) as image:
+            if image.width * image.height > 24_000_000:
+                raise HTTPException(422, "Das Cover überschreitet 24 Megapixel.")
+            cover = ImageOps.exif_transpose(image)
+            cover.thumbnail((900, 1350))
+            cover.convert("RGB").save(destination, "JPEG", quality=88)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(422, "Wähle ein gültiges JPG-, PNG- oder WebP-Bild.") from None

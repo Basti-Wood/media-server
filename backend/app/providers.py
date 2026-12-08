@@ -64,31 +64,41 @@ def translation(values: dict) -> str:
     return str(values.get("en") or values.get("ja-ro") or next(iter(values.values()), ""))
 
 
+def manga_item(item: dict) -> dict | None:
+    media_id = valid_uuid(item.get("id"))
+    attributes = item.get("attributes", {})
+    title = translation(attributes.get("title", {}))
+    if not media_id or not title:
+        return None
+    original = attributes.get("originalLanguage")
+    kind = "manhwa" if original == "ko" else "manhua" if original in {"zh", "zh-hk"} else "manga"
+    cover_name = next((
+        relation.get("attributes", {}).get("fileName")
+        for relation in item.get("relationships", []) if relation.get("type") == "cover_art"
+    ), "")
+    return {
+        "kind": kind, "title": title[:240], "description": translation(attributes.get("description", {}))[:6000],
+        "author": "", "cover": f"https://uploads.mangadex.org/covers/{media_id}/{cover_name}.512.jpg"
+        if isinstance(cover_name, str) and re.fullmatch(r"[a-zA-Z0-9._-]+", cover_name) else None,
+        "provider": "mangadex", "external_id": media_id, "year": attributes.get("year"),
+    }
+
+
 def mangadex_search(query: str) -> list:
     data = json_get(f"{MANGADEX}/manga", {
         "title": query, "limit": 16, "includes[]": "cover_art",
         "contentRating[]": ["safe", "suggestive"],
     })
-    results = []
-    for item in data.get("data", []):
-        media_id = valid_uuid(item.get("id"))
-        attributes = item.get("attributes", {})
-        title = translation(attributes.get("title", {}))
-        if not media_id or not title:
-            continue
-        original = attributes.get("originalLanguage")
-        kind = "manhwa" if original == "ko" else "manhua" if original in {"zh", "zh-hk"} else "manga"
-        cover_name = next((
-            relation.get("attributes", {}).get("fileName")
-            for relation in item.get("relationships", []) if relation.get("type") == "cover_art"
-        ), "")
-        results.append({
-            "kind": kind, "title": title[:240], "description": translation(attributes.get("description", {}))[:6000],
-            "author": "", "cover": f"https://uploads.mangadex.org/covers/{media_id}/{cover_name}.512.jpg"
-            if isinstance(cover_name, str) and re.fullmatch(r"[a-zA-Z0-9._-]+", cover_name) else None,
-            "provider": "mangadex", "external_id": media_id, "year": attributes.get("year"),
-        })
-    return results
+    return [result for item in data.get("data", []) if (result := manga_item(item))]
+
+
+def mangadex_title(manga_id: str) -> dict | None:
+    data = json_get(f"{MANGADEX}/manga/{manga_id}", {"includes[]": "cover_art"})
+    item = data.get("data", {})
+    if item.get("attributes", {}).get("contentRating") not in {"safe", "suggestive"}:
+        return None
+    title = manga_item(item)
+    return title if title and title["external_id"] == manga_id else None
 
 
 def cached_search(provider: str, query: str, loader) -> list:
@@ -154,15 +164,24 @@ def download_feed(manga_id: str, language: str, checked_at: int | None) -> list[
         lower = datetime.fromtimestamp(max(0, checked_at - 7 * 86400), timezone.utc)
         params["readableAtSince"] = lower.strftime("%Y-%m-%dT%H:%M:%S")
     results = []
-    for offset in range(0, 500, 100):
+    offset = 0
+    while offset < 10000:
         if offset:
             time.sleep(0.25)
-        page = json_get(f"{MANGADEX}/manga/{manga_id}/feed", params | {"offset": offset})
-        records = page.get("data", [])
+        page = json_get(f"{MANGADEX}/manga/{manga_id}/feed", params | {
+            "offset": offset, "limit": min(100, 10000 - offset),
+        })
+        records = page["data"]
+        total = page["total"]
+        if not isinstance(records, list) or not isinstance(total, int) or total < 0:
+            raise ValueError("Invalid MangaDex feed")
         results.extend(records)
-        if len(records) < 100 or offset + len(records) >= page.get("total", 0):
+        offset += len(records)
+        if offset >= total:
+            return results
+        if not records:
             break
-    return results
+    raise ValueError("Incomplete MangaDex feed")
 
 
 def refresh_manga(db: Session, media_id: str) -> int:
@@ -180,7 +199,10 @@ def refresh_manga(db: Session, media_id: str) -> int:
     media = db.scalar(select(Media).where(Media.id == media_id).with_for_update().options(
         selectinload(Media.releases).selectinload(Release.sources)
     ))
-    if media is None or media.language != language or media.provider_checked_at != checked_at:
+    if (
+        media is None or media.provider != "mangadex" or media.external_id != external
+        or media.language != language or media.provider_checked_at != checked_at
+    ):
         return 0
     existing = {release.key: release for release in media.releases if release.season == 1}
     imported = 0

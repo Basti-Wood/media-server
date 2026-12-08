@@ -42,9 +42,13 @@ def cover_url(value: str | None) -> str | None:
     if not value:
         return None
     url = https_url(value)
-    allowed_paths = {"image.tmdb.org": "/t/p/", "uploads.mangadex.org": "/covers/"}
+    allowed_paths = {
+        "image.tmdb.org": "/t/p/",
+        "uploads.mangadex.org": "/covers/",
+        "static.tvmaze.com": "/uploads/images/",
+    }
     if not url.path.startswith(allowed_paths.get(url.hostname, "\x00")):
-        raise HTTPException(422, "Wähle ein Cover aus TMDB oder MangaDex.")
+        raise HTTPException(422, "Wähle ein Cover aus TMDB, MangaDex oder TVmaze.")
     return urlunsplit(url)
 
 

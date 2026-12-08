@@ -15,9 +15,9 @@ from starlette.concurrency import run_in_threadpool
 
 from .auth import Db, Viewer, settings
 from .config import config
-from .models import Bookmark, LibraryEntry, Media, Progress, Release, Source, User, now, uid
+from .models import Bookmark, LibraryEntry, Media, MediaCover, Progress, Release, Source, TVmazeBinding, User, now, uid
 from .sources import COMIC_KINDS, VIDEO_KINDS, authorize_external, cover_url, ordered_sources
-from .storage import book_cover, file_name, new_temporary, receive, safe_epub, video_format
+from .storage import book_cover, file_name, new_temporary, receive, safe_cover, safe_epub, video_format
 
 router = APIRouter(prefix="/api/v1")
 MediaKind = Literal["anime", "series", "film", "manga", "manhwa", "manhua", "epub"]
@@ -220,6 +220,8 @@ def media_view(media: Media, user: User, entry: LibraryEntry | None, positions: 
     next_release = latest or (unfinished[0] if unfinished else None)
     owned = any(source.kind == "upload" for sources in enabled.values() for source in sources)
     cover = media.cover_url
+    if media.custom_cover:
+        cover = f"/api/v1/media/{media.id}/cover?v={media.custom_cover.storage_key}"
     if media.kind == "epub" and cover is None:
         book = next((source for usable in enabled.values() for source in usable if source.kind == "upload" and source.has_cover), None)
         if book:
@@ -285,7 +287,70 @@ def library(
 def get_media(media_id: str, db: Db, user: Viewer):
     media = find_media(db, user, media_id)
     entries, positions = collections(db, user, [media])
-    return media_view(media, user, entries.get(media.id), positions.get(media.id, {}), settings(db), True)
+    prefs = settings(db)
+    result = media_view(media, user, entries.get(media.id), positions.get(media.id, {}), prefs, True)
+    title_feeds = []
+    if media.provider == "mangadex" and media.external_id and prefs.mangadex_enabled:
+        title_feeds.append({
+            "name": "MangaDex", "url": f"https://mangadex.org/title/{media.external_id}",
+            "checked_at": media.provider_checked_at, "error": None,
+        })
+    maze = db.get(TVmazeBinding, media.id)
+    if maze and prefs.tvmaze_enabled:
+        title_feeds.append({
+            "name": "TVmaze", "url": f"https://www.tvmaze.com/shows/{maze.show_id}",
+            "checked_at": maze.last_synced_at, "error": maze.sync_error,
+        })
+    return result | {"title_feeds": title_feeds}
+
+
+@router.get("/media/{media_id}/cover")
+def get_custom_cover(media_id: str, db: Db, user: Viewer):
+    cover = db.scalar(select(MediaCover).join(Media).where(MediaCover.media_id == media_id, usable_media(user)))
+    if cover:
+        try:
+            data = (config.storage / cover.storage_key).read_bytes()
+            return Response(content=data, media_type="image/jpeg")
+        except FileNotFoundError:
+            pass
+    raise HTTPException(404, "Cover nicht gefunden.")
+
+
+@router.put("/media/{media_id}/cover", status_code=201)
+async def upload_cover(media_id: str, request: Request, db: Db, user: Viewer):
+    require_edit(find_media(db, user, media_id), user)
+    original, sanitized = new_temporary(), None
+    try:
+        db.rollback()
+        await receive(request, original, 10 * 1024**2)
+        sanitized = new_temporary()
+        await run_in_threadpool(safe_cover, original, sanitized)
+        db.refresh(user)
+        media = db.scalar(select(Media).where(Media.id == media_id, usable_media(user)).with_for_update())
+        if media is None:
+            raise HTTPException(404, "Titel nicht gefunden.")
+        require_edit(media, user)
+        cover = db.get(MediaCover, media.id)
+        previous = cover.storage_key if cover else None
+        storage_key = uid() + ".jpg"
+        stored = config.storage / storage_key
+        sanitized.replace(stored)
+        try:
+            if cover:
+                cover.storage_key = storage_key
+            else:
+                db.add(MediaCover(media_id=media.id, storage_key=storage_key))
+            db.commit()
+        except Exception:
+            stored.unlink(missing_ok=True)
+            raise
+        if previous:
+            (config.storage / previous).unlink(missing_ok=True)
+        return {"cover": f"/api/v1/media/{media_id}/cover?v={storage_key}"}
+    finally:
+        original.unlink(missing_ok=True)
+        if sanitized is not None:
+            sanitized.unlink(missing_ok=True)
 
 
 @router.post("/media", status_code=201)
@@ -322,7 +387,8 @@ def edit_media(media_id: str, payload: MediaFields, db: Db, user: Viewer):
     require_edit(media, user)
     if media.shared != payload.shared and user.role != "admin":
         raise HTTPException(403, "Die Sichtbarkeit kann ein Admin ändern.")
-    media.cover_url = cover_url(payload.cover)
+    if payload.cover is not None or media.custom_cover is None:
+        media.cover_url = cover_url(payload.cover)
     for key in ("title", "description", "author", "shared", "language"):
         setattr(media, key, getattr(payload, key))
     db.commit()
@@ -348,6 +414,7 @@ def remove_library(media_id: str, db: Db, user: Viewer):
 def create_release(media_id: str, payload: ReleaseInput, db: Db, user: Viewer):
     media = find_media(db, user, media_id)
     require_edit(media, user)
+    db.execute(select(Media.id).where(Media.id == media.id).with_for_update()).scalar_one()
     release = new_release(db, media, payload)
     try:
         db.commit()

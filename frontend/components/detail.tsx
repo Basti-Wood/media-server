@@ -2,19 +2,20 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, ExternalLink, FileVideo, FolderOpen, Heart, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, ExternalLink, FileVideo, FolderOpen, Heart, ImagePlus, Link2, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { api, message, useRemote } from "../lib/api";
-import { kinds, releaseLabel, statuses, videoKind, type Account, type Details, type LibraryStatus, type Release } from "../lib/types";
+import { kinds, releaseLabel, statuses, videoKind, type Account, type Details, type LibraryStatus, type Release, type ReleaseTemplate } from "../lib/types";
 import { Dialog, Empty, Fault, Loading, mediaPath, Poster } from "./common";
 import { MediaForm, ReleaseForm, SourceForm } from "./forms";
 import { DoodStreamImport, type DoodStreamBinding } from "./doodstream";
 import { Playback } from "./playback";
+import { CoverForm, TemplateForm, TitleLinkForm } from "./automatic-source";
 
 export function MediaDetail({ id, releaseId, account, doodstreamAvailable, changed }: {
   id: string; releaseId?: string; account: Account; doodstreamAvailable: boolean; changed: () => void;
 }) {
   const [revision, setRevision] = useState(0);
-  const [mode, setMode] = useState<"release" | "source" | "edit" | "notes" | "doodstream" | null>(null);
+  const [mode, setMode] = useState<"release" | "source" | "edit" | "notes" | "doodstream" | "title-link" | "template" | "cover" | null>(null);
   const [sourceRelease, setSourceRelease] = useState("");
   const [fault, setFault] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,12 +28,27 @@ export function MediaDetail({ id, releaseId, account, doodstreamAvailable, chang
   const lastSync = binding.value?.last_synced_at;
   const syncError = binding.value?.sync_error;
 
+  const supportsLinks = media?.editable && media.kind !== "epub" && media.kind !== "film";
+  const canTemplate = supportsLinks && account.role === "admin";
+  const currentTemplate = useRemote<ReleaseTemplate | null>(
+    canTemplate ? "/media/" + id + "/release-template" : null, revision,
+  );
+  const template = currentTemplate.value;
+  const feeds = media?.title_feeds ?? [];
+  const hasSchedule = feeds.some((feed) => feed.name === "TVmaze");
+  const background = Boolean(folderId || template?.active || feeds.length);
+  const pending = Boolean(
+    (folderId && !lastSync && !syncError)
+    || (template?.active && !template.initial_complete && !template.error && template.next_check_at <= Date.now() / 1000)
+    || feeds.some((feed) => !feed.checked_at && !feed.error),
+  );
+
   useEffect(() => {
-    if (!folderId || releaseId) return;
-    const interval = lastSync || syncError ? 30_000 : 3_000;
+    if (!background || releaseId) return;
+    const interval = pending ? 3_000 : 30_000;
     const timer = window.setInterval(() => setRevision((value) => value + 1), interval);
     return () => window.clearInterval(timer);
-  }, [folderId, lastSync, syncError, releaseId]);
+  }, [background, pending, releaseId]);
 
   function refresh() {
     setRevision((value) => value + 1);
@@ -119,6 +135,9 @@ export function MediaDetail({ id, releaseId, account, doodstreamAvailable, chang
             </button>
             {media.status && <button className="btn quiet" onClick={() => setMode("notes")}>Notizen</button>}
             {media.editable && <button className="btn quiet" onClick={() => setMode("edit")}><Pencil size={15} /> Bearbeiten</button>}
+            {media.editable && <button className="btn quiet" onClick={() => setMode("cover")}><ImagePlus size={16} /> Eigenes Cover</button>}
+            {supportsLinks && <button className="btn quiet" onClick={() => setMode("title-link")}><Link2 size={16} /> Titelseite verbinden</button>}
+            {canTemplate && <button className="btn quiet" onClick={() => setMode("template")}><Link2 size={16} /> URL-Vorlage</button>}
             {canBind && <button className="btn quiet" onClick={() => setMode("doodstream")}>
               <FolderOpen size={16} /> {folderId ? "DoodStream-Ordner ändern" : "DoodStream-Ordner verbinden"}
             </button>}
@@ -126,6 +145,14 @@ export function MediaDetail({ id, releaseId, account, doodstreamAvailable, chang
         </div>
       </section>
       {fault && <Fault text={fault} />}
+      {feeds.map((feed) => <div className="notice" role="status" key={feed.name}>
+        <Link2 size={17} /><span><a href={feed.url} target="_blank" rel="noopener noreferrer">{feed.name}</a> · {feed.error ??
+          (feed.checked_at ? "Zuletzt geprüft " + new Date(feed.checked_at * 1000).toLocaleString("de-DE") : "Abgleich angefordert")}</span>
+      </div>)}
+      {template && <div className="notice" role="status">
+        <Link2 size={17} /><span>URL-Vorlage · {template.active ?
+          (template.error ?? ("Täglich um " + template.daily_time + " Uhr in Luxemburg")) : "Pausiert"}</span>
+      </div>}
       {binding.value && <div className="notice" role="status">
         <FolderOpen size={17} />
         <span>DoodStream · {binding.value.folder_name}{syncError ? " · " + syncError :
@@ -147,7 +174,8 @@ export function MediaDetail({ id, releaseId, account, doodstreamAvailable, chang
                 {release.title && media.kind !== "epub" && media.kind !== "film" && <p>{release.title}</p>}
                 {release.progress.finished ? <span className="small-status"><Check size={14} /> Abgeschlossen</span> :
                   release.available_at === null && <span className="small-status">{release.announced_at
-                    ? "Angekündigt · " + new Date(release.announced_at * 1000).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })
+                    ? (hasSchedule ? "Sendetermin · " : "Angekündigt · ") + new Date(release.announced_at * 1000).toLocaleString("de-DE",
+                      hasSchedule ? { dateStyle: "medium" } : { dateStyle: "medium", timeStyle: "short" })
                     : "Quelle ausstehend"}</span>}
               </div>
               {media.editable && media.kind !== "epub" && <button className="btn quiet push-right" onClick={() => chooseSource(release)}><Plus size={16} /> Quelle</button>}
@@ -173,6 +201,10 @@ export function MediaDetail({ id, releaseId, account, doodstreamAvailable, chang
     }} />}
     {mode === "source" && <SourceForm kind={media.kind} release={sourceRelease} close={() => { setMode(null); refresh(); }}
       saved={() => { setMode(null); refresh(); }} />}
+    {mode === "cover" && <CoverForm mediaId={id} close={() => setMode(null)} saved={() => { setMode(null); refresh(); }} />}
+    {mode === "title-link" && <TitleLinkForm media={media} close={() => setMode(null)} saved={() => { setMode(null); refresh(); }} />}
+    {mode === "template" && canTemplate && <TemplateForm media={media} current={template}
+      close={() => setMode(null)} saved={() => { setMode(null); refresh(); }} />}
     {mode === "doodstream" && canBind && <DoodStreamImport media={media} binding={binding.value}
       close={() => setMode(null)} saved={() => { setMode(null); refresh(); }} />}
     {mode === "notes" && <Dialog title="Persönliche Notizen" busy={busy} close={() => setMode(null)}>

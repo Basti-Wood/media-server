@@ -3,6 +3,7 @@ import os
 import unittest
 from dataclasses import replace
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
@@ -12,6 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from alembic import command
 from alembic.config import Config as AlembicConfig
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import delete, select
 from sqlalchemy.engine import make_url
 
@@ -24,14 +26,15 @@ os.environ.update(
     APP_ORIGIN="http://testserver",
     MEDIA_STORAGE=test_home.name + "/media",
     VIDEO_ORIGINS="https://video.example.com",
+    RELEASE_URL_ORIGINS="https://series.example.com",
     DOODSTREAM_API_KEY="fixture-only-api-key",
     DOODSTREAM_EMBED_ORIGIN="https://player.example.com",
 )
 
-from app import auth, doodstream, providers, worker
+from app import auth, doodstream, providers, release_templates, title_links, worker
 from app.db import Base, SessionLocal
 from app.main import app
-from app.models import Settings, User, now
+from app.models import ReleaseTemplate, Settings, User, now
 
 HEADER = {"X-BastiMedia-Client": "web"}
 BASE_URL = "/api/v1"
@@ -74,6 +77,7 @@ class AppTests(unittest.TestCase):
         cls.hash = auth.PASSWORDS.hash(PASSWORD)
 
     def setUp(self):
+        auth.attempts.by_client.clear()
         with SessionLocal.begin() as db:
             for table in reversed(Base.metadata.sorted_tables):
                 if table.name != "settings":
@@ -84,6 +88,7 @@ class AppTests(unittest.TestCase):
             prefs.streams_enabled = True
             prefs.mangadex_enabled = True
             prefs.doodstream_enabled = True
+            prefs.tvmaze_enabled = True
             prefs.last_refresh = None
             prefs.refresh_requested_at = None
             admin = User(username="admin", name="Admin", password_hash=self.hash, role="admin", status="active")
@@ -315,6 +320,151 @@ class AppTests(unittest.TestCase):
         self.assertEqual(len(releases), 1)
         self.assertEqual(releases[0]["id"], release_id)
         self.assertEqual(releases[0]["sources"][0]["url"], "https://player.example.com/e/existingatt4")
+
+
+    def test_title_link_imports_mangadex_once_and_tracks_the_chapters(self):
+        manga = {
+            "id": MEDIA_ID,
+            "attributes": {"title": {"en": "Testmanga"}, "originalLanguage": "ja", "contentRating": "safe"},
+        }
+        chapter_id = "95137d79-53de-4ddf-80b6-6b1f187a057c"
+        chapter = {
+            "id": chapter_id,
+            "attributes": {"chapter": "2", "readableAt": datetime.fromtimestamp(now() - 1, timezone.utc).isoformat()},
+        }
+
+        def answer(url, params):
+            if url == f"https://api.mangadex.org/manga/{MEDIA_ID}":
+                return {"data": manga}
+            self.assertEqual(url, f"https://api.mangadex.org/manga/{MEDIA_ID}/feed")
+            self.assertEqual(params["translatedLanguage[]"], "de")
+            return {"data": [chapter], "total": 1}
+
+        path = BASE_URL + "/title-links"
+        request = {"url": f"https://mangadex.org/title/{MEDIA_ID}/testmanga", "language": "de"}
+        with patch.object(providers, "json_get", side_effect=answer):
+            created = self.client.post(path, json=request)
+            self.assertEqual(created.status_code, 202, created.text)
+            media_id = created.json()["id"]
+            self.assertEqual(self.client.post(path, json=request).json()["id"], media_id)
+            worker.refresh_if_due()
+        media = self.client.get(BASE_URL + "/media/" + media_id).json()
+        self.assertEqual(media["title_feeds"][0]["name"], "MangaDex")
+        self.assertEqual(media["releases"][0]["sources"][0]["url"], f"https://mangadex.org/chapter/{chapter_id}")
+        self.assertEqual(media["new_count"], 0)
+
+    def test_mangadex_fetches_beyond_first_five_feed_pages(self):
+        def answer(_, params):
+            offset = params["offset"]
+            return {"data": [offset] * min(100, 502 - offset), "total": 502}
+
+        with patch.object(providers, "json_get", side_effect=answer), patch.object(providers.time, "sleep"):
+            self.assertEqual(len(providers.download_feed(MEDIA_ID, "en", None)), 502)
+
+    def test_tvmaze_adds_episode_dates_to_existing_title(self):
+        media_id = self.media(provider="tmdb", external_id="tv:501")
+        release_id = self.release(media_id)
+        episodes = [
+            {"id": 124, "season": 1, "number": 1, "name": "Erste Folge", "airdate": "2026-12-01"},
+            {"id": 125, "season": 1, "number": 2, "name": "Zweite Folge", "airdate": "2027-01-05"},
+        ]
+
+        def answer(url, *args):
+            if url == "https://api.tvmaze.com/shows/123":
+                return {"id": 123, "name": "Serie", "summary": "<p>Ein Test</p>"}
+            self.assertEqual(url, "https://api.tvmaze.com/shows/123/episodes")
+            return episodes
+
+        path = BASE_URL + "/title-links"
+        payload = {"url": "https://www.tvmaze.com/shows/123/serie", "media_id": media_id}
+        with patch.object(providers, "json_get", side_effect=answer):
+            linked = self.client.post(path, json=payload)
+            self.assertEqual(linked.status_code, 202, linked.text)
+            worker.refresh_if_due()
+            worker.refresh_if_due()
+        media = self.client.get(BASE_URL + "/media/" + media_id).json()
+        self.assertEqual(media["provider"], "tmdb")
+        self.assertEqual(media["title_feeds"][0]["name"], "TVmaze")
+        self.assertEqual(media["release_count"], 2)
+        self.assertEqual(media["releases"][0]["id"], release_id)
+        self.assertIsNotNone(media["releases"][1]["announced_at"])
+        self.assertEqual(media["releases"][1]["sources"], [])
+        self.assertEqual(media["new_count"], 0)
+        self.assertEqual(self.client.post(path, json={"url": "https://example.com/series/123"}).status_code, 422)
+
+    def test_daily_template_import_resumes_after_missing_and_switches_seasons(self):
+        media_id = self.media()
+        path = BASE_URL + "/media/" + media_id + "/release-template"
+        form = {
+            "pattern": "https://series.example.com/title/staffel-{season}/folge-{folge:02d}",
+            "daily_time": "18:30",
+        }
+        stamp = now()
+        with patch.object(release_templates, "now", return_value=stamp):
+            configured = self.client.put(path, json=form)
+            self.assertEqual(configured.status_code, 200, configured.text)
+        existing = {"/title/staffel-1/folge-01", "/title/staffel-1/folge-02", "/title/staffel-2/folge-01"}
+        with patch.object(release_templates, "public_address", return_value="1.1.1.1"), \
+                patch.object(release_templates, "page_exists", side_effect=lambda host, address, path: path in existing) as probes, \
+                patch.object(release_templates.time, "sleep"):
+            with SessionLocal() as db, patch.object(release_templates, "now", return_value=stamp):
+                release_templates.check_due(db)
+            setup = self.client.get(path).json()
+            self.assertTrue(setup["initial_complete"])
+            scheduled = setup["next_check_at"]
+            local = datetime.fromtimestamp(scheduled, ZoneInfo("Europe/Luxembourg"))
+            self.assertEqual(local.strftime("%H:%M"), "18:30")
+            found = self.client.get(BASE_URL + "/media/" + media_id).json()
+            self.assertEqual(found["new_count"], 0)
+            self.assertEqual([(r["season"], r["number"]) for r in found["releases"]], [(1, "1"), (1, "2"), (2, "1")])
+            self.assertTrue(found["releases"][0]["sources"][0]["url"].endswith("folge-01"))
+            existing.add("/title/staffel-2/folge-02")
+            probes.reset_mock()
+            with SessionLocal() as db, patch.object(release_templates, "now", return_value=scheduled - 1):
+                release_templates.check_due(db)
+            probes.assert_not_called()
+            with SessionLocal() as db, patch.object(release_templates, "now", return_value=scheduled):
+                release_templates.check_due(db)
+        latest = self.client.get(BASE_URL + "/media/" + media_id).json()
+        self.assertEqual(latest["release_count"], 4)
+        self.assertEqual(latest["new_count"], 1)
+        self.assertEqual(self.member_client().put(path, json=form).status_code, 403)
+
+    def test_template_requires_configured_origin_and_pauses_on_http_errors(self):
+        media_id = self.media(kind="manga")
+        path = BASE_URL + "/media/" + media_id + "/release-template"
+        form = {"pattern": "https://series.example.com/manga/chapter-{chapter}", "daily_time": "11:00"}
+        forbidden = self.client.put(path, json=form | {"pattern": "https://other.example.com/chapter-{chapter}"})
+        self.assertEqual(forbidden.status_code, 422)
+        self.assertEqual(self.client.put(path, json=form).status_code, 200)
+        with patch.object(release_templates, "public_address", return_value="1.1.1.1"), \
+                patch.object(release_templates, "page_exists", side_effect=[True, release_templates.ProbeError("HTTP 429")]), \
+                patch.object(release_templates.time, "sleep"), SessionLocal() as db:
+            release_templates.check_due(db)
+        current = self.client.get(path).json()
+        self.assertFalse(current["initial_complete"])
+        self.assertEqual(current["error"], "HTTP 429")
+        media = self.client.get(BASE_URL + "/media/" + media_id).json()
+        self.assertEqual([r["number"] for r in media["releases"]], ["1"])
+        with SessionLocal() as db:
+            row = db.get(ReleaseTemplate, media_id)
+            self.assertEqual(row.next_number, 2)
+
+    def test_custom_cover_is_converted_and_visible_only_to_allowed_accounts(self):
+        media_id = self.media()
+        path = BASE_URL + "/media/" + media_id + "/cover"
+        buffer = io.BytesIO()
+        Image.new("RGB", (240, 320), "#344966").save(buffer, "PNG")
+        uploaded = self.client.put(path, content=buffer.getvalue())
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        cover = uploaded.json()["cover"]
+        self.assertEqual(self.client.get(BASE_URL + "/media/" + media_id).json()["cover"], cover)
+        response = self.client.get(cover)
+        self.assertEqual(response.headers["content-type"], "image/jpeg")
+        self.assertTrue(response.content.startswith(b"\xff\xd8"))
+        self.assertEqual(self.member_client().get(cover).status_code, 404)
+        self.assertEqual(self.client.put(path, content=b"kein Bild").status_code, 422)
+        self.assertEqual(self.client.get(path).status_code, 200)
 
 
 if __name__ == "__main__":

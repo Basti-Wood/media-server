@@ -15,6 +15,7 @@ const configKeys = [
   ["tmdb_enabled", "TMDB für Titel und Cover"],
   ["mangadex_enabled", "MangaDex für Suche und Kapitelupdates"],
   ["doodstream_enabled", "DoodStream für automatische Serienimporte"],
+  ["tvmaze_enabled", "TVmaze für Folgen und Sendetermine"],
 ] as const;
 
 export function AdminPanel({ account, onChange }: { account: Account; onChange: () => void }) {
@@ -127,6 +128,7 @@ export function AdminPanel({ account, onChange }: { account: Account; onChange: 
           <dt>TMDB</dt><dd>{settings.value.tmdb_configured ? "Eingerichtet" : "API-Token ausstehend"}</dd>
           <dt>Video-Ursprünge</dt><dd>{settings.value.video_origins.join(", ") || "Serverkonfiguration ausstehend"}</dd>
           <dt>Upload-Grenzen</dt><dd>Video {settings.value.video_upload_mb} MB · EPUB {settings.value.epub_upload_mb} MB</dd>
+          <dt>Vorlagen-Ursprünge</dt><dd>{settings.value.release_url_origins.join(", ") || "RELEASE_URL_ORIGINS in der .env eintragen"}</dd>
           <dt>DoodStream</dt><dd>{settings.value.doodstream_configured ? "Eingerichtet" : "API-Key und Player-Ursprung ausstehend"}</dd>
           <dt>Quellenprüfung</dt><dd>{settings.value.refresh_pending ? "Wartet auf den Worker" : settings.value.refresh_message ?? "Ausstehend"}</dd>
         </dl>

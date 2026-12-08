@@ -15,7 +15,7 @@ export function proxy(request: NextRequest) {
     "default-src 'self'",
     "script-src 'self' 'nonce-" + nonce + "' 'strict-dynamic'" + (dev ? " 'unsafe-eval'" : ""),
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https://image.tmdb.org https://uploads.mangadex.org",
+    "img-src 'self' data: blob: https://image.tmdb.org https://uploads.mangadex.org https://static.tvmaze.com",
     "font-src 'self' data:",
     "connect-src 'self' blob: data: " + video + (dev ? " ws:" : ""),
     "media-src 'self' blob: " + video,

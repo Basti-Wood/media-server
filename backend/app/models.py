@@ -64,6 +64,7 @@ class Settings(Base):
     tmdb_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     mangadex_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     doodstream_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    tvmaze_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     last_refresh: Mapped[int | None] = mapped_column(BigInteger)
     refresh_requested_at: Mapped[int | None] = mapped_column(BigInteger)
     refresh_message: Mapped[str | None] = mapped_column(String(180))
@@ -87,9 +88,46 @@ class Media(Base):
     provider_checked_at: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[int] = mapped_column(BigInteger, default=now)
 
+    custom_cover: Mapped["MediaCover | None"] = relationship(lazy="selectin", cascade="all, delete-orphan")
     releases: Mapped[list["Release"]] = relationship(
         back_populates="media", cascade="all, delete-orphan", order_by="(Release.season, Release.sort_number, Release.id)"
     )
+
+
+class MediaCover(Base):
+    __tablename__ = "media_covers"
+
+    media_id: Mapped[str] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    storage_key: Mapped[str] = mapped_column(String(80), unique=True)
+
+
+class TVmazeBinding(Base):
+    __tablename__ = "tvmaze_bindings"
+
+    media_id: Mapped[str] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    show_id: Mapped[int] = mapped_column(Integer, index=True)
+    last_synced_at: Mapped[int | None] = mapped_column(BigInteger)
+    sync_error: Mapped[str | None] = mapped_column(String(180))
+
+
+class ReleaseTemplate(Base):
+    __tablename__ = "release_templates"
+
+    media_id: Mapped[str] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    pattern: Mapped[str] = mapped_column(String(1800))
+    daily_minute: Mapped[int] = mapped_column(Integer)
+    start_season: Mapped[int] = mapped_column(Integer)
+    start_number: Mapped[int] = mapped_column(Integer)
+    next_season: Mapped[int] = mapped_column(Integer)
+    next_number: Mapped[int] = mapped_column(Integer)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    initial_complete: Mapped[bool] = mapped_column(Boolean, default=False)
+    probe_day: Mapped[str | None] = mapped_column(String(10))
+    probe_count: Mapped[int] = mapped_column(Integer, default=0)
+    next_check_at: Mapped[int] = mapped_column(BigInteger, index=True)
+    last_checked_at: Mapped[int | None] = mapped_column(BigInteger)
+    sync_error: Mapped[str | None] = mapped_column(String(180))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
 
 
 class DoodStreamBinding(Base):

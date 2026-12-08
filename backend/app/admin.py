@@ -19,6 +19,7 @@ class Preferences(Payload):
     tmdb_enabled: bool
     mangadex_enabled: bool
     doodstream_enabled: bool | None = None
+    tvmaze_enabled: bool | None = None
 
 
 def describe(prefs):
@@ -27,6 +28,7 @@ def describe(prefs):
         "refresh_message": prefs.refresh_message,
         "refresh_pending": prefs.refresh_requested_at is not None,
         "video_origins": config.video_origins,
+        "release_url_origins": config.release_url_origins,
         "google_configured": config.google_enabled,
         "tmdb_configured": bool(config.tmdb_token),
         "doodstream_configured": config.doodstream_configured,
