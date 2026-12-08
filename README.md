@@ -20,13 +20,17 @@ Die Migration läuft vor API und Worker. Um den Status zu prüfen, verwende `doc
 
 ## Accounts und Google-Anmeldung
 
-1. Erstelle in Google Cloud eine OAuth-Client-ID vom Typ **Webanwendung**. Hinterlege die App-Adresse als Ursprung und `https://jf.bastiwood.com/api/v1/auth/google/callback` als Weiterleitungs-URI, wenn das deine gewählte Domain ist.
-2. Setze `APP_ORIGIN` auf genau diesen Ursprung sowie `GOOGLE_CLIENT_ID` und `GOOGLE_CLIENT_SECRET` in der Serverkonfiguration. Starte die Compose-Dienste mit `docker compose up -d` neu.
+1. Erstelle in Google Cloud eine OAuth-Client-ID vom Typ **Webanwendung**. Setze für `ms.bastiwood.com` **Autorisierte JavaScript-Quellen** auf `https://ms.bastiwood.com` und **Autorisierte Weiterleitungs-URIs** auf `https://ms.bastiwood.com/api/v1/auth/google/callback`. Google verlangt die genaue Weiterleitungs-URI einschließlich `/api/v1`.
+2. Setze `APP_ORIGIN=https://ms.bastiwood.com` sowie `GOOGLE_CLIENT_ID` und `GOOGLE_CLIENT_SECRET` in der Serverkonfiguration. Starte die Compose-Dienste mit `docker compose up -d` neu, wenn du die `.env` angepasst hast. BastiMedia zeigt die erwartete Weiterleitungs-URI unter **Admin → Einstellungen → Serverstatus** an.
 3. Neue Google-Accounts erhalten den Status **Wartet auf Freigabe**. Ein Admin kann sie als Mitglied oder als Admin freigeben. Aktiven Mitgliedern kann er später Adminrechte geben. Sperren beendet ihre Sitzungen. Mindestens ein aktiver Admin muss bestehen bleiben.
 
 Die Anmeldung bindet den Google-Account an seinen stabilen OpenID-Connect-Identifier. Bibliothek, Fortschritt, Notizen und Lesezeichen gehören jeweils dem freigegebenen Account. Eigene Titel sind privat. Admins können ausgewählte Titel für alle freigegebenen Accounts sichtbar machen.
 
 Bei einer Google-OAuth-App im Testmodus füge die vorgesehenen Accounts als Testnutzer in der Google-Konsole hinzu. Die Freigabe im Dashboard verwaltet zusätzlich den Zugang zu BastiMedia. [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
+
+## Titel löschen
+
+Unter **Admin → Titel** findest du deine eigenen und die freigegebenen Titel. Wähle **Titel löschen** und bestätige den gewünschten Titel. BastiMedia entfernt die Folgen, hochgeladenen Dateien, Cover, Fortschritte und automatischen Zuordnungen dieses Titels aus der Mediathek.
 
 ## Quellen und Dateien
 
@@ -44,22 +48,25 @@ Bei einer Google-OAuth-App im Testmodus füge die vorgesehenen Accounts als Test
 
 ### Folgen oder Kapitel mit einer URL-Vorlage finden
 
-Trage freigegebene HTTPS-Ursprünge für nummerierte Folgen oder Kapitel in `RELEASE_URL_ORIGINS` ein. Die folgenden Adressen sind Beispiele. Danach aktualisierst du die Dienste mit `docker compose up --build -d`.
+Trage die HTTPS-Ursprünge deiner freigegebenen Quellen für nummerierte Folgen oder Kapitel in `RELEASE_URL_ORIGINS` ein. Die folgenden Adressen sind Beispiele. Danach aktualisierst du die Dienste mit `docker compose up --build -d`.
 
 ```env
 RELEASE_URL_ORIGINS=https://video.example.com,https://comics.example.com
 ```
 
-Wähle im Titel als Admin **URL-Vorlage** und setze die erste Nummer und die tägliche Uhrzeit in `Europe/Luxembourg`. Die erste Beispieladresse zeigt eine Serie mit Staffeln, die zweite ein Kapitel.
+Wähle im Titel als Admin **URL-Vorlage** und setze die erste Nummer und die tägliche Uhrzeit in `Europe/Luxembourg`. **Erste URL prüfen** zeigt dir vor dem Speichern die erzeugte Adresse und ob die erste Seite erreichbar ist. Platzhalter funktionieren im Pfad und in Werten von URL-Parametern.
 
 ```text
 https://video.example.com/serie/staffel-{season}/folge-{folge}
+https://video.example.com/serie?staffel={season}&episode={folge}
 https://comics.example.com/titel/chapter-{chapter}
 ```
 
-Für führende Nullen kannst du zum Beispiel `{folge:02d}` für `01` verwenden. Der erste Lauf übernimmt vorhandene Links. Die nächsten Läufe setzen beim ersten fehlenden Eintrag an. Bei einer Vorlage mit Staffel prüft der Worker auch Folge 1 der nächsten Staffel. Neue gefundene Folgen und Kapitel erhalten **NEU**. Große Bestände werden abschnittsweise verarbeitet. Nummernlücken markieren das Ende der aktuellen Reihe.
+Für führende Nullen kannst du zum Beispiel `{folge:02d}` für `01` verwenden. Der erste Lauf übernimmt vorhandene Links. Die nächsten Läufe setzen beim ersten fehlenden Eintrag an. Bei einer Vorlage mit Staffel prüft der Worker auch Folge 1 der nächsten Staffel. Neue gefundene Folgen und Kapitel erhalten **NEU**. Große Bestände werden abschnittsweise verarbeitet. Nummernlücken markieren das Ende der aktuellen Reihe. **Jetzt prüfen** stößt einen Abgleich vor dem nächsten geplanten Lauf an.
 
-Der Abgleich ist für freigegebene Quellen vorgesehen, die fehlende Seiten mit HTTP 404 oder 410 melden. Webseiten, die bei fehlenden Seiten immer HTTP 200 zurückgeben, brauchen einen Anbieteradapter. Bei einem Fehler, einer Weiterleitung oder einem Zugriffslimit setzt der Worker am gleichen Eintrag fort. Die Prüfung speichert die gefundenen Links beim Titel. Die Verknüpfung eines DoodStream-Ordners findest du in der nächsten Sektion.
+Der Abgleich ist für freigegebene Quellen vorgesehen, die fehlende Seiten mit HTTP 404 oder 410 melden. Webseiten, die bei fehlenden Seiten immer HTTP 200 zurückgeben, brauchen einen Anbieteradapter. Die Prüfung speichert gefundene Links beim Titel und folgt einer Weiterleitung, die nur den abschließenden Schrägstrich ergänzt oder entfernt. Bei anderen Weiterleitungen, Fehlern oder Zugriffslimits setzt der Worker am gleichen Eintrag fort.
+
+Folgen- und Kapitelseiten auf den eingetragenen Ursprüngen öffnen sich in der Wiedergabeansicht. Die Quelle muss das Einbetten auf deiner BastiMedia-Domain erlauben. Die Wiedergabeansicht bietet auch einen Link zur Originalseite. [Einbettung im Browser](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors)
 
 ### Eigenes Cover
 
@@ -77,7 +84,7 @@ Der Worker übernimmt die vorhandenen Folgen als Ausgangsbestand. Später einget
 
 ## Serveradresse, iPhone und Backups
 
-Setze `APP_ORIGIN=https://jf.bastiwood.com`, sobald die Subdomain für BastiMedia eingerichtet ist. Der Caddy-Dienst ist standardmäßig unter `127.0.0.1:8787` erreichbar. Richte deinen HTTPS-Reverse-Proxy beziehungsweise den am Host laufenden Tunnel auf diesen Port. Wird der Tunnel selbst als Container betrieben, verbinde ihn mit dem Compose-Netzwerk und verwende `http://gateway:8080` als internen Ursprung. Die Anwendung erwartet genau einen öffentlichen Ursprung. Der Gateway leitet API und Videodateien direkt an FastAPI weiter.
+Setze `APP_ORIGIN=https://ms.bastiwood.com`, wenn diese Subdomain für BastiMedia eingerichtet ist. Der Caddy-Dienst ist standardmäßig unter `127.0.0.1:8787` erreichbar. Richte deinen HTTPS-Reverse-Proxy beziehungsweise den am Host laufenden Tunnel auf diesen Port. Wird der Tunnel selbst als Container betrieben, verbinde ihn mit dem Compose-Netzwerk und verwende `http://gateway:8080` als internen Ursprung. Die Anwendung erwartet genau einen öffentlichen Ursprung. Der Gateway leitet API und Videodateien direkt an FastAPI weiter.
 
 Die Upload-Grenzen des Proxys gelten zusätzlich zur App-Konfiguration. Plane große Videodateien und privaten Videozugriff über einen dafür geeigneten LAN- oder VPN-Zugang, abhängig vom genutzten Proxy und seinen Bedingungen. Auf dem iPhone öffnest du die HTTPS-Adresse in Safari und wählst **Zum Home-Bildschirm → Als Web-App öffnen**. [Cloudflare Upload-Grenzen](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) · [Apple-Anleitung](https://support.apple.com/en-ie/guide/iphone/iphea86e5236/27/ios/27)
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, ExternalLink, FileVideo, FolderOpen, Heart, ImagePlus, Link2, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, ExternalLink, FileVideo, FolderOpen, Heart, ImagePlus, Link2, Pencil, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api, message, useRemote } from "../lib/api";
 import { kinds, releaseLabel, statuses, videoKind, type Account, type Details, type LibraryStatus, type Release, type ReleaseTemplate } from "../lib/types";
 import { Dialog, Empty, Fault, Loading, mediaPath, Poster } from "./common";
@@ -37,9 +37,10 @@ export function MediaDetail({ id, releaseId, account, doodstreamAvailable, chang
   const feeds = media?.title_feeds ?? [];
   const hasSchedule = feeds.some((feed) => feed.name === "TVmaze");
   const background = Boolean(folderId || template?.active || feeds.length);
+  const templateDue = template?.active && !template.error && template.next_check_at <= Date.now() / 1000;
   const pending = Boolean(
     (folderId && !lastSync && !syncError)
-    || (template?.active && !template.initial_complete && !template.error && template.next_check_at <= Date.now() / 1000)
+    || templateDue
     || feeds.some((feed) => !feed.checked_at && !feed.error),
   );
 
@@ -77,6 +78,16 @@ export function MediaDetail({ id, releaseId, account, doodstreamAvailable, chang
     try {
       await api("/sources/" + remove.id, "DELETE");
       setRemove(null);
+      refresh();
+    } catch (error) { setFault(message(error)); }
+    finally { setBusy(false); }
+  }
+
+  async function checkTemplate() {
+    setBusy(true);
+    setFault("");
+    try {
+      await api("/media/" + id + "/release-template/check", "POST");
       refresh();
     } catch (error) { setFault(message(error)); }
     finally { setBusy(false); }
@@ -151,7 +162,12 @@ export function MediaDetail({ id, releaseId, account, doodstreamAvailable, chang
       </div>)}
       {template && <div className="notice" role="status">
         <Link2 size={17} /><span>URL-Vorlage · {template.active ?
-          (template.error ?? ("Täglich um " + template.daily_time + " Uhr in Luxemburg")) : "Pausiert"}</span>
+          (template.error ?? (templateDue ? "Prüfung eingeplant" : "Täglich um " + template.daily_time + " Uhr in Luxemburg")) : "Pausiert"}
+          {template.active && !template.error && !templateDue && template.last_checked_at != null &&
+            ` · Nächster Eintrag ${videoKind(media.kind) ? `Staffel ${template.next_season}, Folge` : "Kapitel"} ${template.next_number}`}</span>
+        {template.active && <button type="button" className="btn quiet push-right" onClick={checkTemplate} disabled={busy || templateDue}>
+          <RefreshCw size={15} />Jetzt prüfen
+        </button>}
       </div>}
       {binding.value && <div className="notice" role="status">
         <FolderOpen size={17} />

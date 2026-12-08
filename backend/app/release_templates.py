@@ -6,7 +6,7 @@ import ssl
 import time
 from dataclasses import dataclass
 from datetime import datetime, time as wall_time, timedelta
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException
@@ -14,7 +14,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .auth import Admin, Db, settings
+from .auth import Admin, Db, attempts, settings
 from .catalog import LOAD_MEDIA, Payload, find_media, require_edit
 from .config import config
 from .models import Media, Release, ReleaseTemplate, Source, now
@@ -22,8 +22,10 @@ from .sources import COMIC_KINDS, https_url
 
 router = APIRouter(prefix="/api/v1/media")
 TIME_ZONE = "Europe/Luxembourg"
-TOKENS = re.compile(r"\{(season|folge|chapter)(?::0([2-6])d)?\}")
+TOKENS = re.compile(r"\{(season|staffel|folge|episode|chapter|kapitel)(?::0([2-6])d)?\}")
+TOKEN_ALIASES = {"staffel": "season", "episode": "folge", "kapitel": "chapter"}
 SERIES_KINDS = {"anime", "series"}
+REDIRECTS = {301, 302, 303, 307, 308}
 REQUESTS_PER_BATCH = 24
 REQUESTS_PER_DAY = 600
 
@@ -35,35 +37,50 @@ class ProbeError(Exception):
 @dataclass(frozen=True)
 class Pattern:
     origin: str
-    path: str
+    target: str
     tokens: frozenset[str]
 
     def render(self, season: int, number: int) -> str:
         values = {"season": season, "folge": number, "chapter": number}
-        return TOKENS.sub(lambda match: str(values[match[1]]).zfill(int(match[2] or 0)), self.path)
+        return TOKENS.sub(
+            lambda match: str(values[TOKEN_ALIASES.get(match[1], match[1])]).zfill(int(match[2] or 0)), self.target,
+        )
 
 
 def parse_pattern(value: str, kind: str) -> Pattern:
     parts = https_url(value)
     origin = f"https://{parts.hostname}"
-    if origin not in config.release_url_origins or parts.hostname == urlsplit(config.origin).hostname:
-        raise HTTPException(422, "Dieser HTTPS-Ursprung ist für automatische Abgleiche nicht freigegeben.")
-    tokens = frozenset(match[1] for match in TOKENS.finditer(parts.path))
+    if parts.hostname == urlsplit(config.origin).hostname:
+        raise HTTPException(422, "Verwende einen externen HTTPS-Ursprung für die Medienquelle.")
+    if origin not in config.release_url_origins:
+        raise HTTPException(422, f"Trage {origin} für automatische Abgleiche in RELEASE_URL_ORIGINS ein.")
+    target = parts.path or "/"
+    if parts.query:
+        target += "?" + parts.query
+    tokens = frozenset(TOKEN_ALIASES.get(match[1], match[1]) for match in TOKENS.finditer(target))
     supported = kind in COMIC_KINDS and tokens == {"chapter"} or (
         kind in SERIES_KINDS and tokens in ({"folge"}, {"season", "folge"})
     )
-    static_path = TOKENS.sub("", parts.path)
+    static_target = TOKENS.sub("", target)
     if (
-        not supported or parts.query or parts.fragment or "{" in static_path or "}" in static_path
-        or re.search(r"%(?![0-9A-Fa-f]{2})", parts.path)
+        not supported or parts.fragment or "{" in static_target or "}" in static_target
+        or re.search(r"%(?![0-9A-Fa-f]{2})", target)
     ):
         raise HTTPException(422, "Verwende {chapter} für Kapitel oder {folge} mit optionalem {season} für Serien.")
+    if parts.path.startswith("//"):
+        raise HTTPException(422, "Gib einen kanonischen HTTPS-Pfad für die Folgen oder Kapitel ein.")
     for segment in parts.path.split("/"):
         decoded = unquote(segment)
         if decoded in {".", ".."} or "/" in decoded or "\\" in decoded or any(ord(char) < 32 for char in decoded):
             raise HTTPException(422, "Gib einen kanonischen HTTPS-Pfad für die Folgen oder Kapitel ein.")
-    path = quote(parts.path, safe="/%{}:@!$&'()*+,;=~-._")
-    return Pattern(origin, path, tokens)
+    for pair in parts.query.split("&") if parts.query else ():
+        name, _, _ = pair.partition("=")
+        if not name or "{" in name or "}" in name or any(ord(char) < 32 for char in unquote(pair)):
+            raise HTTPException(422, "Setze Platzhalter im Wert, etwa ?episode={folge}.")
+    target = quote(target, safe="/?%{}:@!$&'()*+,;=~-._")
+    if len(origin + target) > 1800:
+        raise HTTPException(422, "Die normalisierte URL-Vorlage ist zu lang.")
+    return Pattern(origin, target, tokens)
 
 
 def public_address(host: str) -> str:
@@ -92,17 +109,36 @@ class PinnedHTTPS(http.client.HTTPSConnection):
             raise
 
 
-def page_exists(host: str, address: str, path: str) -> bool:
+def request_status(host: str, address: str, target: str) -> tuple[int, str | None]:
     connection = PinnedHTTPS(host, address)
     try:
-        connection.request("GET", path, headers={"User-Agent": "BastiMedia release checks", "Accept": "text/html,*/*;q=0.1"})
+        connection.request("GET", target, headers={"User-Agent": "BastiMedia release checks", "Accept": "text/html,*/*;q=0.1"})
         response = connection.getresponse()
-        status = response.status
-        response.close()
+        try:
+            return response.status, response.getheader("Location")
+        finally:
+            response.close()
     except (OSError, http.client.HTTPException):
         raise ProbeError("Die Quelle konnte nicht abgefragt werden.") from None
     finally:
         connection.close()
+
+
+def page_exists(host: str, address: str, target: str) -> bool:
+    status, location = request_status(host, address, target)
+    if status in REDIRECTS and location:
+        try:
+            old = urlsplit(target)
+            new = urlsplit(urljoin(f"https://{host}{target}", location))
+        except ValueError:
+            raise ProbeError("Die Quelle lieferte eine ungültige Weiterleitung.") from None
+        if (new.scheme == "https" and new.netloc == host and new.path and new.query == old.query and not new.fragment
+                and (new.path == old.path + "/" or old.path == new.path + "/")):
+            canonical_target = new.path + ("?" + new.query if new.query else "")
+            time.sleep(0.5)
+            status, _ = request_status(host, address, canonical_target)
+    if status in REDIRECTS:
+        raise ProbeError("Die Quelle leitet weiter. Verwende die endgültige Folgen- oder Kapiteladresse in der Vorlage.")
     if status in {200, 206}:
         return True
     if status in {404, 410}:
@@ -231,11 +267,14 @@ def check_due(db: Session) -> None:
     db.commit()
 
 
-class TemplateInput(Payload):
+class TemplateTarget(Payload):
     pattern: str = Field(min_length=10, max_length=1800)
-    daily_time: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
     start_season: int = Field(default=1, ge=0, le=999)
     start_number: int = Field(default=1, ge=0, le=999999)
+
+
+class TemplateInput(TemplateTarget):
+    daily_time: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
     active: bool = True
 
 
@@ -244,6 +283,7 @@ def template_view(row: ReleaseTemplate) -> dict:
     return {
         "pattern": row.pattern, "daily_time": f"{hour:02}:{minute:02}", "timezone": TIME_ZONE,
         "start_season": row.start_season, "start_number": row.start_number,
+        "next_season": row.next_season, "next_number": row.next_number,
         "active": row.active, "initial_complete": row.initial_complete, "next_check_at": row.next_check_at,
         "last_checked_at": row.last_checked_at, "error": row.sync_error,
     }
@@ -256,12 +296,53 @@ def get_template(media_id: str, db: Db, user: Admin):
     return template_view(row) if row else None
 
 
+@router.post("/{media_id}/release-template/preview")
+def preview_template(media_id: str, payload: TemplateTarget, db: Db, user: Admin):
+    media = find_media(db, user, media_id)
+    require_edit(media, user)
+    pattern = parse_pattern(payload.pattern, media.kind)
+    if not settings(db).links_enabled:
+        raise HTTPException(422, "Aktiviere externe Folgen- und Kapitellinks in den Einstellungen.")
+    attempts.check(f"template:{user.id}", 8, 60)
+    db.rollback()
+    target = pattern.render(payload.start_season, payload.start_number)
+    host = urlsplit(pattern.origin).hostname
+    assert host
+    url = pattern.origin + target
+    try:
+        exists = page_exists(host, public_address(host), target)
+    except ProbeError as error:
+        return {"url": url, "status": "error", "error": str(error)}
+    return {"url": url, "status": "found" if exists else "missing", "error": None}
+
+
+@router.post("/{media_id}/release-template/check", status_code=202)
+def request_template_check(media_id: str, db: Db, user: Admin):
+    media = find_media(db, user, media_id)
+    require_edit(media, user)
+    row = db.get(ReleaseTemplate, media_id, with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Speichere zuerst eine URL-Vorlage.")
+    if not row.active or not settings(db).links_enabled:
+        raise HTTPException(409, "Aktiviere die URL-Vorlage und externe Folgen- und Kapitellinks.")
+    parse_pattern(row.pattern, media.kind)
+    stamp = now()
+    day = datetime.fromtimestamp(stamp, ZoneInfo(TIME_ZONE)).date().isoformat()
+    if row.probe_day == day and row.probe_count >= REQUESTS_PER_DAY:
+        raise HTTPException(409, "Das heutige Prüflimit ist erreicht.")
+    if row.next_check_at > stamp:
+        row.next_check_at, row.sync_error = stamp, None
+        row.revision += 1
+        db.commit()
+    return template_view(row)
+
+
 @router.put("/{media_id}/release-template")
 def save_template(media_id: str, payload: TemplateInput, db: Db, user: Admin):
     media = find_media(db, user, media_id)
     require_edit(media, user)
     pattern = parse_pattern(payload.pattern, media.kind)
-    value = pattern.origin + pattern.path
+    value = pattern.origin + pattern.target
     if not settings(db).links_enabled and payload.active:
         raise HTTPException(422, "Aktiviere externe Folgen- und Kapitellinks in den Einstellungen.")
     db.execute(select(Media.id).where(Media.id == media.id).with_for_update()).scalar_one()

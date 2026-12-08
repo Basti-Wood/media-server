@@ -11,6 +11,8 @@ export function proxy(request: NextRequest) {
   const dev = process.env.NODE_ENV === "development";
   const video = httpsOrigins(process.env.VIDEO_ORIGINS);
   const doodstream = httpsOrigins(process.env.DOODSTREAM_EMBED_ORIGIN);
+  const pages = httpsOrigins(process.env.RELEASE_URL_ORIGINS);
+  const frames = ["'self'", "blob:", "https://www.youtube-nocookie.com", "https://player.vimeo.com", doodstream, pages];
   const policy = [
     "default-src 'self'",
     "script-src 'self' 'nonce-" + nonce + "' 'strict-dynamic'" + (dev ? " 'unsafe-eval'" : ""),
@@ -19,7 +21,7 @@ export function proxy(request: NextRequest) {
     "font-src 'self' data:",
     "connect-src 'self' blob: data: " + video + (dev ? " ws:" : ""),
     "media-src 'self' blob: " + video,
-    "frame-src 'self' blob: https://www.youtube-nocookie.com https://player.vimeo.com" + (doodstream ? " " + doodstream : ""),
+    "frame-src " + frames.filter(Boolean).join(" "),
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

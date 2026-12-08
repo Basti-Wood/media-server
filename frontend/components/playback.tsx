@@ -312,8 +312,8 @@ export function Playback({ release, kind, onSaved }: { release: Release; kind: K
     </select></label>}
     {source && (kind === "epub" && source.kind === "upload" ? <BookReader key={source.id} source={source} release={release} progress={progress} save={save} /> :
       source.kind === "upload" || source.kind === "stream" ? <VideoPlayer key={source.id} source={source} progress={progress} save={save} /> :
-      source.kind === "embed" ? <div className="video-stage"><iframe
-        key={source.id} src={source.url} title={source.label + " Player"} allowFullScreen
+      source.kind === "embed" || source.inline_page ? <div className={source.inline_page ? "page-stage" : "video-stage"}><iframe
+        key={source.id} src={source.url} title={source.inline_page ? "Quellseite · " + source.label : source.label + " Player"} allowFullScreen
         allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
         sandbox="allow-scripts allow-same-origin allow-presentation"
         referrerPolicy="strict-origin-when-cross-origin"
@@ -324,9 +324,9 @@ export function Playback({ release, kind, onSaved }: { release: Release; kind: K
           Quelle öffnen <ExternalLink size={16} />
         </a>
       </div>)}
-    {source?.provider === "doodstream" &&
+    {(source?.provider === "doodstream" || source?.inline_page) &&
       <a className="btn quiet" href={source.url} target="_blank" rel="noopener noreferrer">
-        DoodStream-Player öffnen <ExternalLink size={16} />
+        {source.inline_page ? "Quelle in neuem Tab öffnen" : "DoodStream-Player öffnen"} <ExternalLink size={16} />
       </a>}
     {!source && <p className="muted">Für dieses Release steht noch keine Quelle bereit.</p>}
     {fault && <Fault text={fault} />}

@@ -132,6 +132,17 @@ def source_enabled(source: Source, prefs: Settings) -> bool:
     return prefs.links_enabled and (source.provider != "mangadex" or prefs.mangadex_enabled)
 
 
+def inline_page(source: Source) -> bool:
+    if source.kind != "link" or not source.url:
+        return False
+    try:
+        parts = https_url(source.url)
+    except HTTPException:
+        return False
+    return (parts.hostname != urlsplit(config.origin).hostname
+            and f"https://{parts.hostname}" in config.release_url_origins)
+
+
 def ordered_sources(sources: list[Source], media: Media, prefs: Settings) -> list[Source]:
     def rank(source):
         language = int(bool(source.language and source.language != media.language))

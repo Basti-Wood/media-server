@@ -31,10 +31,10 @@ os.environ.update(
     DOODSTREAM_EMBED_ORIGIN="https://player.example.com",
 )
 
-from app import auth, doodstream, providers, release_templates, title_links, worker
+from app import admin, auth, doodstream, providers, release_templates, title_links, worker
 from app.db import Base, SessionLocal
 from app.main import app
-from app.models import ReleaseTemplate, Settings, User, now
+from app.models import DoodStreamBinding, Media, MediaCover, Progress, Release, ReleaseTemplate, Settings, Source, User, now
 
 HEADER = {"X-BastiMedia-Client": "web"}
 BASE_URL = "/api/v1"
@@ -136,6 +136,9 @@ class AppTests(unittest.TestCase):
             self.assertEqual(start.status_code, 303)
             parameters = parse_qs(urlsplit(start.headers["location"]).query)
             self.assertEqual(parameters["code_challenge_method"], ["S256"])
+            self.assertEqual(parameters["redirect_uri"], ["http://testserver/api/v1/auth/google/callback"])
+            self.assertEqual(self.client.get(BASE_URL + "/admin/settings").json()["google_redirect_uri"],
+                             parameters["redirect_uri"][0])
             finish = guest.get(BASE_URL + "/auth/google/callback", params={"state": parameters["state"][0], "code": "test-code"})
             self.assertEqual(finish.headers["location"], "/")
         self.assertEqual(guest.get(BASE_URL + "/home").status_code, 403)
@@ -164,6 +167,47 @@ class AppTests(unittest.TestCase):
         self.assertEqual(success.status_code, 200, success.text)
         self.assertEqual(self.client.get(BASE_URL + "/session").json()["app_name"], "Bibliothek")
         self.assertFalse(success.json()["youtube_enabled"])
+
+    def test_admin_deletes_a_managed_title_and_its_local_files(self):
+        titles = BASE_URL + "/admin/media"
+        media_id = self.media(shared=True, title="Entfernbare Serie")
+        release_id = self.release(media_id)
+        member = self.member_client()
+        private_id = member.post(BASE_URL + "/media", json={"kind": "series", "title": "Privater Titel"}).json()["id"]
+        self.assertEqual([item["id"] for item in self.client.get(titles, params={"q": "serie", "kind": "series"}).json()["items"]],
+                         [media_id])
+        self.assertEqual([item["id"] for item in self.client.get(titles).json()["items"]], [media_id])
+        self.assertEqual(member.get(titles).status_code, 403)
+        self.assertEqual(member.delete(f"{titles}/{media_id}").status_code, 403)
+        self.assertEqual(self.client.delete(f"{titles}/{private_id}").status_code, 404)
+
+        uploaded = self.client.put(BASE_URL + "/releases/" + release_id + "/file",
+                                   params={"filename": "eins.mp4"}, content=b"\x00\x00\x00\x20ftypmp42" + b"\x00" * 36)
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        source_id = uploaded.json()["id"]
+        image = io.BytesIO()
+        Image.new("RGB", (40, 60), "#344966").save(image, "PNG")
+        self.assertEqual(self.client.put(f"{BASE_URL}/media/{media_id}/cover", content=image.getvalue()).status_code, 201)
+        self.assertEqual(self.client.put(f"{BASE_URL}/media/{media_id}/release-template", json={
+            "pattern": "https://series.example.com/folge-{folge}", "daily_time": "11:00",
+        }).status_code, 200)
+        self.assertEqual(member.put(f"{BASE_URL}/releases/{release_id}/progress", json={"revision": 0, "finished": True}).status_code, 200)
+        with SessionLocal.begin() as db:
+            db.add(DoodStreamBinding(media_id=media_id, folder_id="43", folder_name="Serie", default_season=1))
+            files = [admin.config.storage / key for key in (
+                db.get(MediaCover, media_id).storage_key, db.get(Source, source_id).storage_key,
+            )]
+        self.assertTrue(all(path.is_file() for path in files))
+
+        self.assertEqual(self.client.delete(f"{titles}/{media_id}").status_code, 204)
+        self.assertFalse(any(path.exists() for path in files))
+        self.assertEqual(self.client.delete(f"{titles}/{media_id}").status_code, 404)
+        self.assertEqual(member.get(f"{BASE_URL}/media/{private_id}").status_code, 200)
+        with SessionLocal() as db:
+            for model, key in [(Media, media_id), (MediaCover, media_id), (DoodStreamBinding, media_id),
+                               (ReleaseTemplate, media_id), (Release, release_id), (Source, source_id)]:
+                self.assertIsNone(db.get(model, key))
+            self.assertIsNone(db.scalar(select(Progress).where(Progress.release_id == release_id)))
 
     def test_announcement_upload_priority_range_and_new_badge(self):
         media = self.media(shared=True)
@@ -449,6 +493,48 @@ class AppTests(unittest.TestCase):
         with SessionLocal() as db:
             row = db.get(ReleaseTemplate, media_id)
             self.assertEqual(row.next_number, 2)
+
+    def test_template_preview_query_parameters_inline_links_and_manual_check(self):
+        media_id = self.media()
+        path = f"{BASE_URL}/media/{media_id}/release-template"
+        form = {
+            "pattern": "https://series.example.com/watch?season={staffel}&episode={episode:02d}",
+            "daily_time": "19:33", "start_season": 2, "start_number": 4,
+        }
+        self.assertEqual(self.client.post(path + "/preview", json=form | {
+            "pattern": "https://series.example.com/watch?{folge}=4",
+        }).status_code, 422)
+        self.assertEqual(self.member_client().post(path + "/preview", json=form).status_code, 403)
+        with patch.object(release_templates, "public_address", return_value="93.184.216.34"), \
+                patch.object(release_templates, "request_status", side_effect=[
+                    (308, "/watch/?season=2&episode=04"), (200, None),
+                ]) as requests, patch.object(release_templates.time, "sleep"):
+            preview = self.client.post(path + "/preview", json=form).json()
+            self.assertEqual(preview, {
+                "status": "found", "url": "https://series.example.com/watch?season=2&episode=04", "error": None,
+            })
+            self.assertEqual(requests.call_args.args[2], "/watch/?season=2&episode=04")
+
+        with patch.object(release_templates, "public_address", return_value="93.184.216.34"), \
+                patch.object(release_templates, "request_status", return_value=(302, "https://other.example.com/watch")) as requests:
+            rejected = self.client.post(path + "/preview", json=form).json()
+            self.assertEqual(rejected["status"], "error")
+            self.assertEqual(requests.call_count, 1)
+
+        self.assertEqual(self.client.put(path, json=form).status_code, 200)
+        with patch.object(release_templates, "public_address", return_value="93.184.216.34"), \
+                patch.object(release_templates, "page_exists", side_effect=[True, False, False]), \
+                patch.object(release_templates.time, "sleep"), SessionLocal() as db:
+            release_templates.check_due(db)
+        first = self.client.get(f"{BASE_URL}/media/{media_id}").json()["releases"][0]
+        self.assertTrue(first["sources"][0]["inline_page"])
+        self.assertFalse(self.link(first["id"], "https://other.example.com/watch")["inline_page"])
+        self.assertFalse(self.link(first["id"], "https://video.example.com/video.m3u8", "stream")["inline_page"])
+        self.assertGreater(self.client.get(path).json()["next_check_at"], now())
+        checked = self.client.post(path + "/check")
+        self.assertEqual(checked.status_code, 202, checked.text)
+        self.assertLessEqual(checked.json()["next_check_at"], now())
+        self.assertEqual(checked.json()["next_number"], 5)
 
     def test_custom_cover_is_converted_and_visible_only_to_allowed_accounts(self):
         media_id = self.media()

@@ -221,6 +221,7 @@ label { display: grid; gap: .32rem; font-weight: 600; font-size: .89rem; }
 .dialog-form .btn { justify-self: start; }
 .dialog-form progress { width: 100%; }
 .dialog-form .notice { margin: 0; }
+.template-preview code { display: block; margin-top: .35rem; overflow-wrap: anywhere; }
 
 .back-link { display: inline-flex; align-items: center; gap: .45rem; color: var(--blue); margin-bottom: .85rem; font-weight: 620; }
 .back-link:hover { text-decoration: underline; }
@@ -250,9 +251,10 @@ label { display: grid; gap: .32rem; font-weight: 600; font-size: .89rem; }
 .playback-heading h1 { font-size: clamp(1.8rem, 4vw, 2.85rem); }
 .source-select { max-width: 360px; margin-bottom: .85rem; }
 .play-shell { max-width: 1120px; }
-.video-stage { background: #080d15; border: 1px solid #2a3c53; border-radius: 13px; overflow: hidden; }
+.video-stage, .page-stage { background: #080d15; border: 1px solid #2a3c53; border-radius: 13px; overflow: hidden; }
 .video-stage video, .video-stage iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; max-height: 78dvh; }
 .video-stage .notice { margin: .7rem; }
+.page-stage iframe { display: block; border: 0; width: 100%; height: 74dvh; }
 .play-link { display: grid; justify-items: start; gap: .66rem; padding: 1.15rem; border: 1px solid var(--line); background: var(--panel); border-radius: 11px; }
 .player-actions { margin-top: .95rem; }
 .manual-progress { display: flex; align-items: end; gap: .6rem; margin-top: .8rem; }

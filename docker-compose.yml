@@ -69,6 +69,7 @@ services:
     environment:
       VIDEO_ORIGINS: "${VIDEO_ORIGINS:-}"
       DOODSTREAM_EMBED_ORIGIN: "${DOODSTREAM_EMBED_ORIGIN:-}"
+      RELEASE_URL_ORIGINS: "${RELEASE_URL_ORIGINS:-}"
 
   gateway:
     image: caddy:2-alpine

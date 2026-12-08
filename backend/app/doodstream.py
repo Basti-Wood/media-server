@@ -230,13 +230,13 @@ def refresh(db: Session, media_id: str) -> int:
     folder_id, season, kind = binding.folder_id, binding.default_season, media.kind
     db.rollback()
     videos = folder_videos(folder_id, season, kind)
+    media = db.scalar(select(Media).where(Media.id == media_id).options(LOAD_MEDIA).with_for_update())
+    if media is None or not settings(db).doodstream_enabled:
+        return 0
     binding = db.scalar(select(DoodStreamBinding).where(
         DoodStreamBinding.media_id == media_id
     ).with_for_update())
     if binding is None or (binding.folder_id, binding.default_season) != (folder_id, season):
-        return 0
-    media = db.scalar(select(Media).where(Media.id == media_id).options(LOAD_MEDIA).with_for_update())
-    if media is None or not settings(db).doodstream_enabled:
         return 0
     return apply_videos(db, media, binding, videos)
 

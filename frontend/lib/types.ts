@@ -30,6 +30,7 @@ export interface Source {
   mime: string | null;
   original_name: string | null;
   enabled: boolean;
+  inline_page: boolean;
 }
 
 export interface Progress {
@@ -89,6 +90,8 @@ export interface ReleaseTemplate {
   timezone: string;
   start_season: number;
   start_number: number;
+  next_season: number;
+  next_number: number;
   active: boolean;
   initial_complete: boolean;
   next_check_at: number;
@@ -144,6 +147,7 @@ export interface AdminSettings {
   video_origins: string[];
   release_url_origins: string[];
   google_configured: boolean;
+  google_redirect_uri: string;
   tmdb_configured: boolean;
   doodstream_configured: boolean;
   video_upload_mb: number;

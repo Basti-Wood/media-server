@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from .auth import Db, Viewer, settings
 from .config import config
 from .models import Bookmark, LibraryEntry, Media, MediaCover, Progress, Release, Source, TVmazeBinding, User, now, uid
-from .sources import COMIC_KINDS, VIDEO_KINDS, authorize_external, cover_url, ordered_sources
+from .sources import COMIC_KINDS, VIDEO_KINDS, authorize_external, cover_url, inline_page, ordered_sources
 from .storage import book_cover, file_name, new_temporary, receive, safe_cover, safe_epub, video_format
 
 router = APIRouter(prefix="/api/v1")
@@ -165,6 +165,7 @@ def source_view(source: Source, enabled: bool = True) -> dict:
         "id": source.id, "kind": source.kind, "provider": source.provider,
         "label": source.label, "language": source.language, "url": url,
         "mime": source.mime, "original_name": source.original_name, "enabled": enabled,
+        "inline_page": enabled and inline_page(source),
     }
 
 

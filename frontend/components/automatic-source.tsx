@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api, message, upload } from "../lib/api";
 import { languages, videoKind, type Media, type ReleaseTemplate } from "../lib/types";
 import { Dialog, Fault } from "./common";
 
 type DialogActions = { close: () => void; saved: () => void };
+type TemplatePreview = { url: string; status: "found" | "missing" | "error"; error: string | null };
 
 export function TitleLinkForm({ media, close, saved }: {
   media?: Media; close: () => void; saved: (id: string) => void;
@@ -47,43 +48,69 @@ export function TitleLinkForm({ media, close, saved }: {
 export function TemplateForm({ media, current, close, saved }: DialogActions & {
   media: Media; current?: ReleaseTemplate | null;
 }) {
-  const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [busy, setBusy] = useState<"save" | "preview" | null>(null);
   const [fault, setFault] = useState("");
+  const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const series = videoKind(media.kind);
   const example = series ? "https://video.example.com/serie/staffel-{season}/folge-{folge}" :
     "https://comics.example.com/titel/chapter-{chapter}";
+  const endpoint = "/media/" + media.id + "/release-template";
+
+  function values(element: HTMLFormElement) {
+    const form = new FormData(element);
+    return {
+      pattern: form.get("pattern"),
+      daily_time: form.get("daily_time"),
+      start_season: series ? Number(form.get("start_season")) : 1,
+      start_number: Number(form.get("start_number")),
+      active: form.has("active"),
+    };
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setBusy(true);
+    const payload = values(event.currentTarget);
+    setBusy("save");
     setFault("");
     try {
-      await api("/media/" + media.id + "/release-template", "PUT", {
-        pattern: form.get("pattern"),
-        daily_time: form.get("daily_time"),
-        start_season: series ? Number(form.get("start_season")) : 1,
-        start_number: Number(form.get("start_number")),
-        active: form.has("active"),
-      });
+      await api(endpoint, "PUT", payload);
       saved();
     } catch (error) { setFault(message(error)); }
-    finally { setBusy(false); }
+    finally { setBusy(null); }
   }
 
-  return <Dialog title="Automatische URL-Vorlage" close={close} busy={busy}>
-    <form className="dialog-form" onSubmit={submit}>
+  async function check() {
+    if (!formRef.current?.reportValidity()) return;
+    const payload = values(formRef.current);
+    setBusy("preview");
+    setFault("");
+    setPreview(null);
+    try { setPreview(await api<TemplatePreview>(endpoint + "/preview", "POST", payload)); }
+    catch (error) { setFault(message(error)); }
+    finally { setBusy(null); }
+  }
+
+  return <Dialog title="Automatische URL-Vorlage" close={close} busy={busy !== null}>
+    <form className="dialog-form" ref={formRef} onSubmit={submit} onChange={() => { setPreview(null); setFault(""); }}>
       {fault && <Fault text={fault} />}
-      <label>URL-Vorlage<input name="pattern" defaultValue={current?.pattern} placeholder={example} maxLength={1800} required autoFocus /></label>
-      <p className="field-note">Verwende {series ? "{folge} und optional {season}" : "{chapter}"} im Pfad einer freigegebenen HTTPS-Quelle.
+      <label>URL-Vorlage<input name="pattern" defaultValue={current?.pattern} placeholder={example} maxLength={1800} disabled={busy !== null} required autoFocus /></label>
+      <p className="field-note">Verwende {series ? "{folge} und optional {season}" : "{chapter}"} im Pfad oder in einem URL-Parameter einer freigegebenen HTTPS-Quelle.
         {" "}{series ? "{folge:02d}" : "{chapter:02d}"} erzeugt führende Nullen wie 01.</p>
       <div className="form-grid">
-        {series && <label>Erste Staffel<input type="number" name="start_season" min={0} max={999} defaultValue={current?.start_season ?? 1} required /></label>}
-        <label>{series ? "Erste Folge" : "Erstes Kapitel"}<input name="start_number" type="number" min={0} max={999999} defaultValue={current?.start_number ?? 1} required /></label>
+        {series && <label>Erste Staffel<input type="number" name="start_season" min={0} max={999} defaultValue={current?.start_season ?? 1} disabled={busy !== null} required /></label>}
+        <label>{series ? "Erste Folge" : "Erstes Kapitel"}<input name="start_number" type="number" min={0} max={999999} defaultValue={current?.start_number ?? 1} disabled={busy !== null} required /></label>
       </div>
-      <label>Tägliche Uhrzeit in Luxemburg<input name="daily_time" type="time" defaultValue={current?.daily_time ?? "08:00"} required /></label>
-      <label className="toggle"><input name="active" type="checkbox" defaultChecked={current?.active ?? true} /> Automatischer Abgleich aktiv</label>
-      <button className="btn primary" type="submit" disabled={busy}>Vorlage speichern</button>
+      <label>Tägliche Uhrzeit in Luxemburg<input name="daily_time" type="time" defaultValue={current?.daily_time ?? "08:00"} disabled={busy !== null} required /></label>
+      <label className="toggle"><input name="active" type="checkbox" defaultChecked={current?.active ?? true} disabled={busy !== null} /> Automatischer Abgleich aktiv</label>
+      {preview && <div role="status" className={"notice template-preview" + (preview.status === "found" ? " success" : " error")}>
+        <div><strong>{preview.status === "found" ? "Erste Seite erreichbar" : preview.error ?? "An der Startnummer fehlt eine Seite (HTTP 404 oder 410)."}</strong>
+          <code>{preview.url}</code></div>
+      </div>}
+      <div className="actions">
+        <button className="btn primary" type="submit" disabled={busy !== null}>{busy === "save" ? "Wird gespeichert …" : "Vorlage speichern"}</button>
+        <button type="button" className="btn" onClick={check} disabled={busy !== null}>{busy === "preview" ? "Wird geprüft …" : "Erste URL prüfen"}</button>
+      </div>
     </form>
   </Dialog>;
 }
