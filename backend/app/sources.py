@@ -95,6 +95,10 @@ def vimeo_embed(parts) -> str:
     return f"{VIMEO}/video/{match[1]}{suffix}"
 
 
+def configured_stream(parts) -> bool:
+    return f"https://{parts.hostname}" in config.video_origins and parts.path.lower().endswith((".mp4", ".m3u8"))
+
+
 def authorize_external(value: str, kind: str, prefs: Settings) -> tuple[str, str]:
     parts = https_url(value)
     host = parts.hostname
@@ -107,7 +111,7 @@ def authorize_external(value: str, kind: str, prefs: Settings) -> tuple[str, str
             return "vimeo", vimeo_embed(parts)
         raise HTTPException(422, "Wähle einen freigegebenen YouTube- oder Vimeo-Player.")
     if kind == "stream" and prefs.streams_enabled:
-        if f"https://{host}" not in config.video_origins or not parts.path.lower().endswith((".mp4", ".m3u8")):
+        if not configured_stream(parts):
             raise HTTPException(422, "Nur MP4 oder HLS von konfigurierten Video-Ursprüngen sind zugelassen.")
         return "stream", urlunsplit(parts)
     raise HTTPException(422, "Diese Quellenart ist in den Einstellungen deaktiviert.")
@@ -132,15 +136,25 @@ def source_enabled(source: Source, prefs: Settings) -> bool:
     return prefs.links_enabled and (source.provider != "mangadex" or prefs.mangadex_enabled)
 
 
-def inline_page(source: Source) -> bool:
+def link_url(source: Source):
     if source.kind != "link" or not source.url:
-        return False
+        return None
     try:
-        parts = https_url(source.url)
+        return https_url(source.url)
     except HTTPException:
-        return False
-    return (parts.hostname != urlsplit(config.origin).hostname
-            and f"https://{parts.hostname}" in config.release_url_origins)
+        return None
+
+
+def inline_page(parts) -> bool:
+    return bool(parts and parts.hostname != urlsplit(config.origin).hostname
+                and f"https://{parts.hostname}" in config.release_url_origins)
+
+
+def mangadex_chapter(parts) -> str | None:
+    if not parts or parts.hostname not in {"mangadex.org", "www.mangadex.org"}:
+        return None
+    match = re.fullmatch(r"/chapter/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:/[0-9]+)?/?", parts.path, re.I)
+    return match[1].lower() if match else None
 
 
 def ordered_sources(sources: list[Source], media: Media, prefs: Settings) -> list[Source]:

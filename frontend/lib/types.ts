@@ -31,6 +31,8 @@ export interface Source {
   original_name: string | null;
   enabled: boolean;
   inline_page: boolean;
+  native_stream: boolean;
+  chapter_reader: boolean;
 }
 
 export interface Progress {

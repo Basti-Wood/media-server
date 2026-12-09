@@ -1,8 +1,5 @@
 import http.client
-import ipaddress
 import re
-import socket
-import ssl
 import time
 from dataclasses import dataclass
 from datetime import datetime, time as wall_time, timedelta
@@ -18,6 +15,7 @@ from .auth import Admin, Db, attempts, settings
 from .catalog import LOAD_MEDIA, Payload, find_media, require_edit
 from .config import config
 from .models import Media, Release, ReleaseTemplate, Source, now
+from .public_https import PinnedHTTPS, ProbeError, public_address
 from .sources import COMIC_KINDS, https_url
 
 router = APIRouter(prefix="/api/v1/media")
@@ -28,10 +26,6 @@ SERIES_KINDS = {"anime", "series"}
 REDIRECTS = {301, 302, 303, 307, 308}
 REQUESTS_PER_BATCH = 24
 REQUESTS_PER_DAY = 600
-
-
-class ProbeError(Exception):
-    pass
 
 
 @dataclass(frozen=True)
@@ -81,32 +75,6 @@ def parse_pattern(value: str, kind: str) -> Pattern:
     if len(origin + target) > 1800:
         raise HTTPException(422, "Die normalisierte URL-Vorlage ist zu lang.")
     return Pattern(origin, target, tokens)
-
-
-def public_address(host: str) -> str:
-    try:
-        records = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-        addresses = [ipaddress.ip_address(record[4][0]) for record in records]
-    except (OSError, ValueError):
-        raise ProbeError("Der freigegebene Host konnte nicht aufgelöst werden.") from None
-    if not addresses or any(not address.is_global or address.is_multicast for address in addresses):
-        raise ProbeError("Für den Abgleich wird eine öffentliche HTTPS-Adresse benötigt.")
-    return str(addresses[0])
-
-
-class PinnedHTTPS(http.client.HTTPSConnection):
-    def __init__(self, host: str, address: str):
-        super().__init__(host, timeout=5)
-        self.address = address
-
-    def connect(self):
-        # Connect to the checked address, and validate TLS for the original hostname.
-        connection = socket.create_connection((self.address, 443), self.timeout)
-        try:
-            self.sock = ssl.create_default_context().wrap_socket(connection, server_hostname=self.host)
-        except Exception:
-            connection.close()
-            raise
 
 
 def request_status(host: str, address: str, target: str) -> tuple[int, str | None]:

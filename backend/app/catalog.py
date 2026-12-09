@@ -16,7 +16,10 @@ from starlette.concurrency import run_in_threadpool
 from .auth import Db, Viewer, settings
 from .config import config
 from .models import Bookmark, LibraryEntry, Media, MediaCover, Progress, Release, Source, TVmazeBinding, User, now, uid
-from .sources import COMIC_KINDS, VIDEO_KINDS, authorize_external, cover_url, inline_page, ordered_sources
+from .sources import (
+    COMIC_KINDS, VIDEO_KINDS, authorize_external, configured_stream, cover_url,
+    inline_page, link_url, mangadex_chapter, ordered_sources,
+)
 from .storage import book_cover, file_name, new_temporary, receive, safe_cover, safe_epub, video_format
 
 router = APIRouter(prefix="/api/v1")
@@ -159,13 +162,16 @@ def catalog_id(kind: str, provider: str | None, external: str | None) -> str | N
     raise HTTPException(422, "Katalogquelle und Medienart passen nicht zusammen.")
 
 
-def source_view(source: Source, enabled: bool = True) -> dict:
+def source_view(source: Source, enabled: bool = True, prefs=None) -> dict:
     url = f"/api/v1/files/{source.id}" if source.kind == "upload" else source.url
+    parts = link_url(source) if enabled else None
     return {
         "id": source.id, "kind": source.kind, "provider": source.provider,
         "label": source.label, "language": source.language, "url": url,
         "mime": source.mime, "original_name": source.original_name, "enabled": enabled,
-        "inline_page": enabled and inline_page(source),
+        "inline_page": inline_page(parts),
+        "native_stream": bool(parts and prefs and prefs.streams_enabled and configured_stream(parts)),
+        "chapter_reader": bool(parts and prefs and prefs.mangadex_enabled and mangadex_chapter(parts)),
     }
 
 
@@ -177,7 +183,7 @@ def progress_view(progress: Progress | None) -> dict:
 
 def release_view(release: Release, prefs, progress: Progress | None, edit: bool = False) -> dict:
     available = ordered_sources(release.sources, release.media, prefs)
-    sources = [source_view(item) for item in available]
+    sources = [source_view(item, prefs=prefs) for item in available]
     if edit:
         enabled = {item.id for item in available}
         sources.extend(source_view(item, False) for item in release.sources if item.id not in enabled)
@@ -432,7 +438,8 @@ def add_source(release_id: str, payload: ExternalInput, db: Db, user: Viewer):
         raise HTTPException(422, "Ein Videoplayer ist für Anime, Serien und Filme verfügbar.")
     if release.media.kind == "epub":
         raise HTTPException(422, "Lade für dieses Buch eine EPUB-Datei hoch.")
-    provider, url = authorize_external(payload.url, payload.kind, settings(db))
+    prefs = settings(db)
+    provider, url = authorize_external(payload.url, payload.kind, prefs)
     source = Source(
         release_id=release.id, kind=payload.kind, provider=provider, url=url, language=payload.language,
         label=payload.label or {
@@ -448,7 +455,7 @@ def add_source(release_id: str, payload: ExternalInput, db: Db, user: Viewer):
         db.commit()
     except IntegrityError:
         raise HTTPException(409, "Der Link ist bereits für dieses Release gespeichert.") from None
-    return source_view(source)
+    return source_view(source, prefs=prefs)
 
 
 @router.delete("/sources/{source_id}", status_code=204)

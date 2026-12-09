@@ -31,7 +31,7 @@ os.environ.update(
     DOODSTREAM_EMBED_ORIGIN="https://player.example.com",
 )
 
-from app import admin, auth, doodstream, providers, release_templates, title_links, worker
+from app import admin, auth, doodstream, manga_reader, providers, release_templates, title_links, worker
 from app.db import Base, SessionLocal
 from app.main import app
 from app.models import DoodStreamBinding, Media, MediaCover, Progress, Release, ReleaseTemplate, Settings, Source, User, now
@@ -551,6 +551,59 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.member_client().get(cover).status_code, 404)
         self.assertEqual(self.client.put(path, content=b"kein Bild").status_code, 422)
         self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_in_app_mangadex_pages_use_the_public_api_and_title_permissions(self):
+        chapter_id = "9f42420b-e7df-4d19-8f91-24ea13525d20"
+        group_id = "2bc19c20-3771-433d-b68b-5db7803e6964"
+        release = self.release(self.media("manga"))
+        source = self.link(release, f"https://mangadex.org/chapter/{chapter_id}/1")
+        self.assertTrue(source["chapter_reader"])
+        manifest_path = f"{BASE_URL}/sources/{source['id']}/manga/pages"
+        image_path = manifest_path + "/1"
+        metadata = {"data": {
+            "id": chapter_id, "attributes": {"pages": 2},
+            "relationships": [{"type": "scanlation_group", "id": group_id, "attributes": {"name": "Testgruppe"}}],
+        }}
+        images = {"baseUrl": "https://test-node.mangadex.network/signed-token", "chapter": {
+            "hash": "d" * 32, "data": ["1-test.png", "2-test.png"],
+        }}
+        self.addCleanup(manga_reader.load_chapter.cache_clear)
+        with patch.object(providers, "json_get", side_effect=[metadata, images]) as upstream, \
+                patch.object(manga_reader, "fetch_image", return_value=(b"fixture image", "image/png", True)) as fetch, \
+                patch.object(manga_reader, "report_image") as report:
+            other = self.member_client()
+            self.assertEqual(other.get(manifest_path).status_code, 404)
+            self.assertEqual(other.get(image_path).status_code, 404)
+            upstream.assert_not_called()
+            listing = self.client.get(manifest_path)
+            self.assertEqual(listing.status_code, 200, listing.text)
+            self.assertEqual(listing.json(), {
+                "pages": [image_path, manifest_path + "/2"],
+                "groups": [{"name": "Testgruppe", "url": f"https://mangadex.org/group/{group_id}"}],
+            })
+            page = self.client.get(image_path)
+            self.assertEqual(page.headers["content-type"], "image/png")
+            self.assertEqual(page.content, b"fixture image")
+            self.assertEqual(self.client.get(manifest_path + "/3").status_code, 404)
+            upstream.assert_called_with(f"{providers.MANGADEX}/at-home/server/{chapter_id}", {"forcePort443": "true"})
+            fetch.assert_called_once_with(f"{images['baseUrl']}/data/{'d' * 32}/1-test.png")
+            self.assertTrue(report.call_args.args[1])
+
+        manga_reader.load_chapter.cache_clear()
+        with patch.object(providers, "config", replace(providers.config, mangadex_blocked_groups=frozenset({group_id}))), \
+                patch.object(providers, "json_get", return_value=metadata) as upstream:
+            self.assertEqual(self.client.get(manifest_path).status_code, 404)
+            self.assertEqual(upstream.call_count, 1)
+
+        with patch.object(providers, "json_get", side_effect=[metadata, images | {"baseUrl": "https://other.example.com"}]), \
+                patch.object(manga_reader, "fetch_image") as fetch:
+            self.assertEqual(self.client.get(image_path).status_code, 502)
+            fetch.assert_not_called()
+
+    def test_video_links_from_approved_hosts_can_use_the_native_player(self):
+        release = self.release(self.media("film"))
+        self.assertTrue(self.link(release, "https://video.example.com/my-film.mp4")["native_stream"])
+        self.assertFalse(self.link(release, "https://other.example.com/my-film.mp4")["native_stream"])
 
 
 if __name__ == "__main__":

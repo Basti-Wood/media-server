@@ -263,9 +263,22 @@ label { display: grid; gap: .32rem; font-weight: 600; font-size: .89rem; }
 .reader-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .65rem; }
 .reader-tools select { width: auto; max-width: 100%; }
 .reader > .loading, .reader > .notice { margin: .5rem .7rem; }
-.book-viewport { height: min(66dvh, 760px); min-height: 285px; background: #152131; }
-.book-viewport.theme-light { background: #f8f6f1; }
-.book-viewport.theme-sepia { background: #f2e4c9; }
+.page-jump, .page-jump label { display: flex; align-items: center; gap: .4rem; }
+.page-jump { flex-wrap: wrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.page-jump input { width: 4.5rem; text-align: center; }
+.book-surface { background: #0b1420; padding: 0 clamp(0px, 3vw, 2rem); }
+.book-viewport, .manga-viewport { height: clamp(285px, 74dvh, 1020px); }
+.book-viewport { max-width: 790px; margin: auto; background: #fbfaf6; }
+.theme-dark .book-viewport { background: #192637; }
+.theme-sepia .book-viewport { background: #f2e4c9; }
+.book-viewport .epub-container, .manga-viewport { overscroll-behavior: contain; }
+.reader-credits { color: var(--muted); font-size: .85rem; }
+.reader-credits a { text-decoration: underline; text-underline-offset: .15em; }
+.manga-viewport { overflow: auto; background: #0b1420; }
+.manga-strip { position: relative; max-width: 880px; margin: auto; }
+.manga-page { margin: 0; }
+.manga-page img, .manga-page-error { display: block; width: 100%; height: auto; aspect-ratio: auto 2 / 3; }
+.manga-page-error { display: grid; align-content: center; justify-items: center; gap: .75rem; }
 .reader-pagination { display: flex; justify-content: space-between; gap: .5rem; padding: .55rem; }
 .mark-list { display: flex; flex-wrap: wrap; gap: .32rem; padding: .55rem; border-top: 1px solid var(--line); }
 .mark-list > div { display: flex; }

@@ -37,6 +37,14 @@ def valid_uuid(value) -> str | None:
         return None
 
 
+def manga_groups(chapter: dict) -> list[dict]:
+    return [relation for relation in chapter.get("relationships", []) if relation.get("type") == "scanlation_group"]
+
+
+def manga_group_blocked(groups: list[dict]) -> bool:
+    return any(valid_uuid(group.get("id")) in config.mangadex_blocked_groups for group in groups)
+
+
 def tmdb_search(query: str) -> list:
     data = json_get(f"{TMDB}/search/multi", {"query": query, "include_adult": "false"},
                     {"Authorization": f"Bearer {config.tmdb_token}"})
@@ -210,7 +218,8 @@ def refresh_manga(db: Session, media_id: str) -> int:
         external_id = valid_uuid(item.get("id"))
         attrs = item.get("attributes", {})
         published = readable_at(attrs.get("readableAt"))
-        if not external_id or not published or published > received or attrs.get("externalUrl"):
+        if (not external_id or not published or published > received or attrs.get("externalUrl")
+                or manga_group_blocked(manga_groups(item))):
             continue
         chapter = str(attrs.get("chapter") or attrs.get("title") or "Oneshot")[:90]
         key, order = release_key(chapter, 1_000_000 + len(existing))

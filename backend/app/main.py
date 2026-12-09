@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from . import admin, auth, catalog, doodstream, providers, release_templates, title_links
+from . import admin, auth, catalog, doodstream, manga_reader, providers, release_templates, title_links
 from .auth import Db
 from .config import config
 
@@ -37,6 +37,7 @@ app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(doodstream.router)
 app.include_router(catalog.router)
+app.include_router(manga_reader.router)
 app.include_router(providers.router)
 app.include_router(title_links.router)
 app.include_router(release_templates.router)
