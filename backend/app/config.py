@@ -66,7 +66,7 @@ class Config:
     release_url_origins: tuple[str, ...] = origins("RELEASE_URL_ORIGINS")
     mangadex_blocked_groups: frozenset[str] = frozenset(value.lower() for value in csv("MANGADEX_BLOCKED_GROUPS"))
     video_limit: int = int(os.getenv("VIDEO_UPLOAD_MB", "4096")) * 1024 * 1024
-    book_limit: int = int(os.getenv("EPUB_UPLOAD_MB", "50")) * 1024 * 1024
+    book_limit: int = int(os.getenv("EPUB_UPLOAD_MB", "500")) * 1024 * 1024
 
     def __post_init__(self):
         origin = urlsplit(self.origin)

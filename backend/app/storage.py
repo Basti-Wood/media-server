@@ -15,7 +15,7 @@ from .config import config
 
 EPUB_MIME = b"application/epub+zip"
 MAX_ARCHIVE_ITEMS = 4096
-MAX_ARCHIVE_EXPANSION = 256 * 1024**2
+MAX_ARCHIVE_EXPANSION = 1024 * 1024**2
 MAX_XML = 8 * 1024**2
 
 CONTAINER = "urn:oasis:names:tc:opendocument:xmlns:container"
